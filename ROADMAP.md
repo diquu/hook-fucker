@@ -33,7 +33,8 @@ This document is the implementation checklist for HOOK FUCKER. Detection changes
 - [x] Own the process snapshot handle with RAII.
 - [x] Report inaccessible processes distinctly.
 - [ ] Capture executable path and image identity.
-- [ ] Capture process architecture and WOW64 state.
+- [x] Detect WOW64 processes and skip x86 memory decoding until a separate x86 scanner is implemented.
+- [ ] Capture native machine architecture and full process architecture metadata.
 - [ ] Capture process creation time and session.
 - [ ] Detect process exit between enumeration and inspection.
 - [ ] Record per-process access failures and Win32 error codes.
@@ -56,7 +57,8 @@ This document is the implementation checklist for HOOK FUCKER. Detection changes
 - [ ] Record page-level read failures without aborting the process scan.
 - [ ] Add explicit scan budgets and cancellation.
 - [ ] Resolve each address to a memory region and owning module.
-- [ ] Add architecture-aware address-space limits.
+- [x] Avoid applying x64 pointer and branch decoding to detected WOW64 processes.
+- [ ] Add architecture-aware address-space limits and x86 support.
 - [ ] Add tests for guard pages, inaccessible pages, and partial reads.
 
 ## Milestone 3 — PE parser
