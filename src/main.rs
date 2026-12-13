@@ -123,7 +123,9 @@ fn main() -> Result<()> {
                 if let Some(module) = finding.target_module {
                     println!("      -> destination module: {module}");
                 } else {
-                    println!("      -> destination module: not attributed in the loaded-module snapshot");
+                    println!(
+                        "      -> destination module: not attributed in the loaded-module snapshot"
+                    );
                 }
             }
         }
