@@ -14,18 +14,21 @@ const TOKEN_ADJUST_PRIVILEGES: u32 = 0x0020;
 const SE_PRIVILEGE_ENABLED: u32 = 0x0002;
 const ERROR_NOT_ALL_ASSIGNED: u32 = 1300;
 
+#[derive(Clone, Copy)]
 #[repr(C)]
 struct Luid {
     low_part: u32,
     high_part: i32,
 }
 
+#[derive(Clone, Copy)]
 #[repr(C)]
 struct LuidAndAttributes {
     luid: Luid,
     attributes: u32,
 }
 
+#[derive(Clone, Copy)]
 #[repr(C)]
 struct TokenPrivileges {
     privilege_count: u32,
@@ -135,9 +138,33 @@ impl Drop for FilterSearch {
     }
 }
 
-fn enable_debug_privilege() -> Result<()> {
+struct DebugPrivilegeGuard {
+    token: windows_sys::Win32::Foundation::HANDLE,
+    previous: TokenPrivileges,
+    previous_length: u32,
+}
+
+impl Drop for DebugPrivilegeGuard {
+    fn drop(&mut self) {
+        use windows_sys::Win32::Foundation::CloseHandle;
+
+        unsafe {
+            let _ = AdjustTokenPrivileges(
+                self.token,
+                0,
+                &self.previous,
+                self.previous_length,
+                null_mut(),
+                null_mut(),
+            );
+            let _ = CloseHandle(self.token);
+        }
+    }
+}
+
+fn enable_debug_privilege() -> Result<DebugPrivilegeGuard> {
     use windows_sys::Win32::{
-        Foundation::{CloseHandle, GetLastError, HANDLE},
+        Foundation::{GetLastError, HANDLE},
         System::Threading::GetCurrentProcess,
     };
 
@@ -155,62 +182,79 @@ fn enable_debug_privilege() -> Result<()> {
             ));
         }
 
-        let result = (|| {
-            let mut luid = Luid {
-                low_part: 0,
-                high_part: 0,
-            };
-            if LookupPrivilegeValueW(null(), SE_DEBUG_NAME.as_ptr(), &mut luid) == 0 {
-                return Err(anyhow::anyhow!(
-                    "LookupPrivilegeValueW(SeDebugPrivilege) failed with Windows error {}",
-                    GetLastError()
-                ));
-            }
-
-            let privileges = TokenPrivileges {
-                privilege_count: 1,
-                privileges: [LuidAndAttributes {
-                    luid,
-                    attributes: SE_PRIVILEGE_ENABLED,
-                }],
-            };
-
-            if AdjustTokenPrivileges(
-                token,
-                0,
-                &privileges,
-                std::mem::size_of::<TokenPrivileges>() as u32,
-                null_mut(),
-                null_mut(),
-            ) == 0
-            {
-                return Err(anyhow::anyhow!(
-                    "AdjustTokenPrivileges failed with Windows error {}",
-                    GetLastError()
-                ));
-            }
-
+        let mut luid = Luid {
+            low_part: 0,
+            high_part: 0,
+        };
+        if LookupPrivilegeValueW(null(), SE_DEBUG_NAME.as_ptr(), &mut luid) == 0 {
             let error = GetLastError();
-            if error == ERROR_NOT_ALL_ASSIGNED {
-                return Err(anyhow::anyhow!(
-                    "The current administrator token does not contain SeDebugPrivilege."
-                ));
-            }
-            Ok(())
-        })();
+            let _ = windows_sys::Win32::Foundation::CloseHandle(token);
+            return Err(anyhow::anyhow!(
+                "LookupPrivilegeValueW(SeDebugPrivilege) failed with Windows error {error}"
+            ));
+        }
 
-        let _ = CloseHandle(token);
-        result
+        let privileges = TokenPrivileges {
+            privilege_count: 1,
+            privileges: [LuidAndAttributes {
+                luid,
+                attributes: SE_PRIVILEGE_ENABLED,
+            }],
+        };
+        let mut previous = TokenPrivileges {
+            privilege_count: 0,
+            privileges: [LuidAndAttributes {
+                luid: Luid {
+                    low_part: 0,
+                    high_part: 0,
+                },
+                attributes: 0,
+            }],
+        };
+        let mut previous_length = 0u32;
+
+        if AdjustTokenPrivileges(
+            token,
+            0,
+            &privileges,
+            std::mem::size_of::<TokenPrivileges>() as u32,
+            &mut previous,
+            &mut previous_length,
+        ) == 0
+        {
+            let error = GetLastError();
+            let _ = windows_sys::Win32::Foundation::CloseHandle(token);
+            return Err(anyhow::anyhow!(
+                "AdjustTokenPrivileges failed with Windows error {error}"
+            ));
+        }
+
+        let error = GetLastError();
+        if error == ERROR_NOT_ALL_ASSIGNED {
+            let _ = windows_sys::Win32::Foundation::CloseHandle(token);
+            return Err(anyhow::anyhow!(
+                "The current administrator token does not contain SeDebugPrivilege."
+            ));
+        }
+
+        Ok(DebugPrivilegeGuard {
+            token,
+            previous,
+            previous_length,
+        })
     }
 }
 
 pub fn enumerate_loaded_drivers() -> LoadedDriverInventory {
     let mut inventory = LoadedDriverInventory::default();
 
-    if let Err(error) = enable_debug_privilege() {
-        inventory.issue = Some(format!("{error:#}"));
-        return inventory;
-    }
+    let _debug_privilege = match enable_debug_privilege() {
+        Ok(guard) => guard,
+        Err(error) => {
+            inventory.issue = Some(format!("{error:#}"));
+            return inventory;
+        }
+    };
 
     let mut bytes_needed = 0u32;
     let first_ok = unsafe { EnumDeviceDrivers(null_mut(), 0, &mut bytes_needed) };
