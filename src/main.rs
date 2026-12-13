@@ -1,75 +1,116 @@
-mod hooks;
-mod memory;
-mod process;
+#[cfg(windows)]
+mod console;
 
+#[cfg(windows)]
 use anyhow::Result;
-use clap::Parser;
+#[cfg(windows)]
+use hook_fucker::{memory, process};
+#[cfg(windows)]
+use std::time::Instant;
 
-#[derive(Parser)]
-#[command(name = "HOOK FUCKER", version, about = "Read-only Windows hook and memory anomaly scanner")]
-struct Args {
-    #[arg(long, help = "Skip startup animation")]
-    no_intro: bool,
-    #[arg(long, help = "Include processes that cannot be opened (reported as inaccessible)")]
-    all: bool,
-}
-
+#[cfg(windows)]
 fn main() -> Result<()> {
-    let args = Args::parse();
+    console::show_intro();
 
-    if !args.no_intro {
-        println!(r#"
- _   _  ___   ___  _  __   _____ _   _  _____ _  __ _____ ____  
-| | | |/ _ \ / _ \| |/ /  |  ___| | | |/ ____| |/ /| ____|  _ \
-| |_| | | | | | | | ' /   | |_  | | | | |    | ' / |  _| | |_) |
-|  _  | |_| | |_| | . \   |  _| | |_| | |____| . \ | |___|  _ <
-|_| |_|\___/ \___/|_|\_\  |_|    \___/ \_____|_|\_\|_____|_| \_\
-"#);
-        println!("                 Windows inspection toolkit\n");
-    }
+    println!("HOOK FUCKER v{}", env!("CARGO_PKG_VERSION"));
+    println!("Read-only process and memory inspection");
+    println!("No command-line arguments or report exports.\n");
 
-    if !cfg!(windows) {
-        anyhow::bail!("This build target is Windows only.");
-    }
+    let started = Instant::now();
+    let processes = process::enumerate()?;
+    let total = processes.len();
+    let progress = console::ProgressBar::new(total);
 
-    println!("[*] HOOK FUCKER v{}", env!("CARGO_PKG_VERSION"));
-    println!("[*] Mode: read-only process and memory inspection");
-    println!("[*] Scanning processes...\n");
+    let mut inspected = 0usize;
+    let mut inaccessible = 0usize;
+    let mut failed = 0usize;
+    let mut regions = 0usize;
+    let mut truncated_regions = 0usize;
+    let mut unreadable_regions = 0usize;
+    let mut bytes_read = 0usize;
+    let mut iat_redirections = 0usize;
+    let mut findings_total = 0usize;
+    let mut reports = Vec::new();
+    let mut errors = Vec::new();
 
-    let entries = process::enumerate()?;
-    let mut findings = 0usize;
+    for (index, process_info) in processes.into_iter().enumerate() {
+        progress.update(index, &process_info.name, process_info.pid);
 
-    for process in entries {
-        match memory::scan_process(&process) {
+        match memory::scan_process(&process_info) {
             Ok(report) => {
-                if report.inaccessible && !args.all {
-                    continue;
-                }
-                println!("PROCESS  {}  (PID {})", process.name, process.pid);
-                if report.inaccessible {
-                    println!("  [!] Unable to open process; try an elevated console.");
-                }
-                for item in report.findings {
-                    findings += 1;
-                    println!("  [{}] {} @ 0x{:016X}", item.severity, item.description, item.address);
-                    if let Some(target) = item.target { println!("      -> destination 0x{:016X}", target); }
-                }
-                if report.regions_scanned > 0 {
-                    println!("  [i] Executable regions inspected: {}", report.regions_scanned);
-                }
-                if report.iat_hooks_found > 0 {
-                    println!("  [i] NtCreateFile IAT redirections found: {}", report.iat_hooks_found);
-                }
-                println!();
+                inspected += usize::from(!report.inaccessible);
+                inaccessible += usize::from(report.inaccessible);
+                regions += report.regions_scanned;
+                truncated_regions += report.regions_truncated;
+                unreadable_regions += report.regions_unreadable;
+                bytes_read += report.bytes_read;
+                iat_redirections += report.iat_hooks_found;
+                findings_total += report.findings.len();
+                reports.push((process_info.clone(), report));
             }
             Err(error) => {
-                println!("PROCESS  {}  (PID {})", process.name, process.pid);
-                println!("  [!] Scan incomplete: {error:#}\n");
+                failed += 1;
+                errors.push((process_info.clone(), format!("{error:#}")));
+            }
+        }
+
+        progress.update(index + 1, &process_info.name, process_info.pid);
+    }
+
+    progress.finish();
+
+    for (process_info, report) in reports {
+        if report.inaccessible || !report.findings.is_empty() {
+            println!("\nPROCESS  {}  (PID {})", process_info.name, process_info.pid);
+        }
+
+        if report.inaccessible {
+            println!("  [UNAVAILABLE] Process memory could not be opened.");
+        }
+
+        for finding in report.findings {
+            println!(
+                "  [{}] {} @ 0x{:016X}",
+                finding.severity, finding.description, finding.address
+            );
+            if let Some(slot) = finding.target_slot {
+                println!("      -> pointer slot 0x{slot:016X}");
+            }
+            if let Some(target) = finding.target {
+                println!("      -> destination 0x{target:016X}");
             }
         }
     }
 
-    println!("[+] Scan complete. Findings: {findings}");
-    println!("[i] Heuristic matches are not proof of malicious activity.");
+    for (process_info, error) in errors {
+        println!(
+            "\nPROCESS  {}  (PID {})\n  [ERROR] Scan incomplete: {}",
+            process_info.name, process_info.pid, error
+        );
+    }
+
+    println!("\nSCAN SUMMARY");
+    println!("Processes discovered:       {total}");
+    println!("Processes inspected:        {inspected}");
+    println!("Processes inaccessible:     {inaccessible}");
+    println!("Processes with errors:       {failed}");
+    println!("Executable regions visited:  {regions}");
+    println!("Regions sampled partially:   {truncated_regions}");
+    println!("Regions unreadable:          {unreadable_regions}");
+    println!("Bytes read:                  {bytes_read}");
+    println!("IAT redirections:            {iat_redirections}");
+    println!("Findings:                    {findings_total}");
+    println!("Elapsed:                     {:.2?}", started.elapsed());
+
+    if findings_total == 0 {
+        println!("No heuristic matches found. This does not prove that the system is clean.");
+    }
+    println!("A scan may be incomplete when process access or memory reads are restricted.");
+
     Ok(())
+}
+
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("HOOK FUCKER is a Windows-only process inspection tool.");
 }
