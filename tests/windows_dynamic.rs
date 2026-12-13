@@ -25,6 +25,7 @@ fn live_processes() -> Vec<process::ProcessInfo> {
 macro_rules! dynamic_case {
     ($name:ident, $body:expr) => {
         #[test]
+        #[allow(unused_variables)]
         fn $name() {
             $body
         }
