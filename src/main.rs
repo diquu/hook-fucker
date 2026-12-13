@@ -120,6 +120,33 @@ fn run() -> Result<()> {
     let artifact_results =
         artifacts::assess(&processes, &service_list, &scans, service_error.is_none());
 
+    let mut hook_module_paths = BTreeMap::<String, BTreeSet<String>>::new();
+    for (pid, report) in &scans {
+        let Some(process_info) = processes.iter().find(|process| process.pid == *pid) else {
+            continue;
+        };
+        for finding in &report.findings {
+            let Some(module_path) = finding.target_module_path.as_deref() else {
+                continue;
+            };
+            let class = memory::classify_redirect(
+                &process_info.name,
+                report.process_image_path.as_deref(),
+                finding.target_module.as_deref(),
+                Some(module_path),
+            );
+            if matches!(
+                class,
+                memory::RedirectClass::ExternalModule | memory::RedirectClass::ApplicationBundle
+            ) {
+                hook_module_paths
+                    .entry(module_path.to_string())
+                    .or_default()
+                    .insert(finding.api.to_string());
+            }
+        }
+    }
+
     console::print_section("ARTIFACT HOOK STATUS");
     for result in &artifact_results {
         println!("  {:<12}: {}", result.name, result.status.label());
@@ -240,33 +267,6 @@ fn run() -> Result<()> {
         "Inventory only: a registered/loaded driver or minifilter is not itself evidence of a hook."
     );
     println!();
-
-    let mut hook_module_paths = BTreeMap::<String, BTreeSet<String>>::new();
-    for (pid, report) in &scans {
-        let Some(process_info) = processes.iter().find(|process| process.pid == *pid) else {
-            continue;
-        };
-        for finding in &report.findings {
-            let Some(module_path) = finding.target_module_path.as_deref() else {
-                continue;
-            };
-            let class = memory::classify_redirect(
-                &process_info.name,
-                report.process_image_path.as_deref(),
-                finding.target_module.as_deref(),
-                Some(module_path),
-            );
-            if matches!(
-                class,
-                memory::RedirectClass::ExternalModule | memory::RedirectClass::ApplicationBundle
-            ) {
-                hook_module_paths
-                    .entry(module_path.to_string())
-                    .or_default()
-                    .insert(finding.api.to_string());
-            }
-        }
-    }
 
     let incomplete = inaccessible
         + unsupported_architecture
