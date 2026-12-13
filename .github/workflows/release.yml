@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag (for example v0.4.1)"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -36,6 +42,7 @@ jobs:
           files: |
             release/hook-fucker.exe
             release/SHA256.txt
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
           generate_release_notes: false
           body: |
             ## Changelog
