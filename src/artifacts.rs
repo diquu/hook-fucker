@@ -558,6 +558,23 @@ mod tests {
     }
 
     #[test]
+    fn iat_slot_mismatch_remains_evidence_even_when_target_is_a_windows_module() {
+        let finding = Finding {
+            severity: "IAT",
+            api: "NtOpenFile",
+            library: "ntdll.dll".to_string(),
+            description: "IAT slot differs".to_string(),
+            address: 0x1000,
+            target: Some(0x2000),
+            target_slot: None,
+            target_module: Some("kernelbase.dll".to_string()),
+            target_module_path: Some("C:\\\\Windows\\\\System32\\\\KernelBase.dll".to_string()),
+        };
+
+        assert!(is_interception_evidence(&finding));
+    }
+
+    #[test]
     fn third_party_redirect_from_kernelbase_is_interception_evidence() {
         let finding = Finding {
             severity: "REDIRECT",
