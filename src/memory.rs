@@ -310,7 +310,7 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
                 report.findings.push(Finding {
                     severity: "REDIRECT",
                     api: api.name,
-                    description: format!("ntdll!{}: {}", api.name, hit.description),
+                    description: format!("{}!{}: {}", api.library, api.name, hit.description),
                     address: api.address.saturating_add(hit.offset),
                     target,
                     target_slot,
