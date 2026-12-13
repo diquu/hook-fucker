@@ -39,6 +39,7 @@ pub struct ScanReport {
     pub iat_modules_seen: usize,
     pub iat_modules_parsed: usize,
     pub iat_modules_unparsed: usize,
+    pub iat_modules_import_incomplete: usize,
     pub iat_ntdll_available: bool,
     pub iat_apis_resolved: usize,
     pub iat_issue: Option<&'static str>,
@@ -175,6 +176,7 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
         report.iat_modules_seen = iat_report.modules_seen;
         report.iat_modules_parsed = iat_report.modules_parsed;
         report.iat_modules_unparsed = iat_report.modules_unparsed;
+        report.iat_modules_import_incomplete = iat_report.modules_import_incomplete;
         report.iat_ntdll_available = iat_report.ntdll_available;
         report.iat_apis_resolved = iat_report.apis_resolved;
         report.iat_issue = iat_report.issue;
