@@ -65,18 +65,18 @@ jobs:
             [+] Added
             - Embedded Windows UAC manifest that requests administrator elevation before the program starts.
             - Native console-input pause so scan results remain visible until a real keypress.
-            - Animated startup banner with a visible skip prompt, followed by a structured read-only scan header.
-            - Completion pause so double-clicked executions keep the results window open until dismissed.
+            - Procedural HOOK FUCKER ASCII animation with particle formation, swirl, glitch frames, a light sweep, and a finishing ring.
+            - Windows service inventory associated with process IDs, plus a grouped hook assessment summary.
             - 50 Windows dynamic integration checks covering live process enumeration, read-only process inspection, architecture checks, executable memory sampling, IAT coverage, module inventory, API entrypoint reads, finding integrity, and report counter consistency.
             - Windows x64 executable build attached as hook-fucker.exe.
             - SHA-256 checksum file for release integrity.
             - Author credit under the startup ASCII art: made by diquu -- made with <3.
 
             [/] Improved
-            - Rebuilt the startup screen with a detailed forensic-console ASCII panel and staged boot sequence.
-            - Intro skip responds only to a key press or actual mouse-button press; pointer movement no longer bypasses the animation.
-            - Expanded the startup animation timing and refreshed the ASCII art, progress bar, and console status layout.
-            - Aligned the Cargo package version with the published v0.1 release line (0.1.0).
+            - Animation skip is restricted to a key press or left mouse-button press; pointer movement does not skip.
+            - Removed page-boundary jump-signature scanning, which misidentified JIT/runtime stubs and page padding as hooks.
+            - Redirects are classified as process-local, application-bundled, runtime, external, or unattributed; only external/unattributed results require review.
+            - Kept the release line at v0.1 (Cargo package version 0.1.0).
             - Expanded Windows CI to run the 50-case dynamic suite, unit tests, static analysis, release build, formatting, and Clippy.
             - Release workflow validates formatting, compilation, unit tests, and dynamic Windows integration tests before publishing.
             - Dynamic integration tests share a cached live-process scan report to avoid repeating expensive full memory walks for every assertion.
@@ -87,5 +87,5 @@ jobs:
 
             ## Notes
             - Read-only inspection only.
-            - The current scanner is x64-focused and explicitly skips WOW64 processes.
-            - Detection results are heuristic review findings, not a definitive malware verdict.
+            - The current scanner is x64-focused and explicitly skips WOW64 processes; coverage gaps result in an INCONCLUSIVE verdict.
+            - Only six configured NTDLL file APIs and their IAT imports are checked; redirection is not proof of malware.
