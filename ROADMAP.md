@@ -101,7 +101,8 @@ This document is the implementation checklist for HOOK FUCKER. Detection changes
 - [ ] Add a maintained x86/x64 instruction decoder.
 - [ ] Decode on instruction boundaries rather than searching arbitrary bytes.
 - [ ] Identify function entry points from validated metadata and symbols where available.
-- [ ] Inspect exported entry points and selected security-sensitive API stubs.
+- [x] Inspect the entrypoint bytes of six selected ntdll file APIs.
+- [ ] Expand entrypoint inspection to validated exports and complete function analysis.
 - [ ] Detect direct and indirect branch redirections.
 - [ ] Resolve indirect pointer slots.
 - [ ] Follow bounded trampoline chains.
@@ -193,6 +194,7 @@ This document is the implementation checklist for HOOK FUCKER. Detection changes
 ## Milestone 10 — Runtime testing and performance
 
 - [x] Add Windows dynamic self-process inspection tests.
+- [x] Validate live reads of resolved ntdll API entrypoints in the Windows dynamic self-inspection test.
 - [ ] Add a Windows test fixture process with known benign code and memory layouts.
 - [ ] Add controlled synthetic hook fixtures for detector validation.
 - [ ] Add tests that verify no remote memory writes occur.
