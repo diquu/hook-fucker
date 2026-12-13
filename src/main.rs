@@ -5,7 +5,7 @@ mod console;
 use anyhow::Result;
 #[cfg(windows)]
 use hook_fucker::{
-    memory::{self, RedirectClass, ScanReport},
+    memory::{self, RedirectClass},
     process::{self, ProcessInfo},
     services::{self, ServiceInfo},
 };
@@ -57,7 +57,6 @@ fn run() -> Result<()> {
     let mut architecture_check_failed = 0usize;
     let mut failed = 0usize;
     let mut executable_regions = 0usize;
-    let mut iat_checked = 0usize;
     let mut iat_incomplete = 0usize;
     let mut iat_modules_seen = 0usize;
     let mut iat_modules_parsed = 0usize;
@@ -73,7 +72,6 @@ fn run() -> Result<()> {
     let mut unattributed_redirects = 0usize;
 
     let mut redirect_groups = BTreeMap::<(String, String, String), RedirectGroup>::new();
-    let mut records = Vec::<(ProcessInfo, ScanReport)>::with_capacity(total);
 
     for (index, process_info) in processes.iter().enumerate() {
         progress.update(index, &process_info.name, process_info.pid);
@@ -96,7 +94,6 @@ fn run() -> Result<()> {
                 executable_regions += report.regions_scanned;
 
                 if report.iat_checked {
-                    iat_checked += 1;
                     iat_modules_seen += report.iat_modules_seen;
                     iat_modules_parsed += report.iat_modules_parsed;
                     if !report.iat_complete {
@@ -124,29 +121,28 @@ fn run() -> Result<()> {
                         finding.target_module_path.as_deref(),
                     );
 
-                    let (class_name, class_count) = match class {
+                    let class_name = match class {
                         RedirectClass::ProcessLocal => {
                             self_redirects += 1;
-                            ("process-local", &mut self_redirects)
+                            "process-local"
                         }
                         RedirectClass::ApplicationBundle => {
                             bundle_redirects += 1;
-                            ("application-bundle", &mut bundle_redirects)
+                            "application-bundle"
                         }
                         RedirectClass::RuntimeDispatch => {
                             runtime_redirects += 1;
-                            ("runtime", &mut runtime_redirects)
+                            "runtime"
                         }
                         RedirectClass::ExternalModule => {
                             external_redirects += 1;
-                            ("external", &mut external_redirects)
+                            "external"
                         }
                         RedirectClass::Unattributed => {
                             unattributed_redirects += 1;
-                            ("unattributed", &mut unattributed_redirects)
+                            "unattributed"
                         }
                     };
-                    let _ = class_count;
 
                     let target = finding
                         .target_module
@@ -177,7 +173,6 @@ fn run() -> Result<()> {
                     }
                 }
 
-                records.push((process_info.clone(), report));
             }
             Err(_) => failed += 1,
         }
@@ -194,7 +189,8 @@ fn run() -> Result<()> {
         + unsupported_architecture
         + architecture_check_failed
         + failed
-        + iat_incomplete;
+        + iat_incomplete
+        + api_entrypoints_unreadable;
 
     console::print_section("ASSESSMENT");
     println!(
@@ -206,6 +202,9 @@ fn run() -> Result<()> {
         }
     );
     println!("Access denied / closed   {inaccessible:>4}");
+    for (code, count) in &access_errors {
+        println!("  Win32 error {code:<4}            {count:>4} process(es)");
+    }
     println!("WOW64 not decoded        {unsupported_architecture:>4}");
     println!("Architecture failures   {architecture_check_failed:>4}");
     println!("Scan errors              {failed:>4}");
@@ -249,10 +248,6 @@ fn run() -> Result<()> {
         "Coverage note: checks cover six NTDLL file APIs and their IAT imports; this is not a whole-system malware verdict."
     );
     println!("Elapsed: {:.2?}", started.elapsed());
-
-    // Keep reports alive until the summary has finished rendering. This also
-    // makes it straightforward to add per-process drill-down output later.
-    drop(records);
 
     Ok(())
 }
