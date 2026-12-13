@@ -10,10 +10,10 @@ use crossterm::{
 
 const ART: &str = r#"
  _   _  ___   ___  _  __   _____ _   _  _____ _  __ _____ ____
-| | | |/ _ \\ / _ \\| |/ /  |  ___| | | |/ ____| |/ /| ____|  _ \\
+| | | |/ _ \ / _ \| |/ /  |  ___| | | |/ ____| |/ /| ____|  _ \
 | |_| | | | | | | | ' /   | |_  | | | | |    | ' / |  _| | |_) |
-|  _  | |_| | |_| | . \\   |  _| | |_| | |____| . \\ | |___|  _ <
-|_| |_|\\___/ \\___/|_|\\_\\  |_|    \\___/ \\_____|_|\\_\\|_____|_| \\_\\
+|  _  | |_| | |_| | . \   |  _| | |_| | |____| . \ | |___|  _ <
+|_| |_|\___/ \___/|_|\_\  |_|    \___/ \_____|_|\_\|_____|_| \_\
 "#;
 
 pub fn show_intro() {
@@ -63,11 +63,10 @@ impl ProgressBar {
     }
 
     pub fn update(&self, completed: usize, label: &str, pid: u32) {
-        let percent = if self.total == 0 {
-            100
-        } else {
-            completed.saturating_mul(100) / self.total
-        };
+        let percent = completed
+            .saturating_mul(100)
+            .checked_div(self.total)
+            .unwrap_or(100);
         let filled = percent * self.width / 100;
         let bar = format!("{}{}", "=".repeat(filled), " ".repeat(self.width - filled));
         let name: String = label.chars().take(24).collect();
