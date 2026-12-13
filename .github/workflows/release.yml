@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag (for example v0.4.1)"
+        description: "Release tag (for example v0.1.1)"
         required: true
         type: string
 
@@ -48,12 +48,16 @@ jobs:
             ## Changelog
 
             [+] Added
+            - Animated startup banner with a visible skip prompt, followed by a structured read-only scan header.
+            - Completion pause so double-clicked executions keep the results window open until dismissed.
             - 50 Windows dynamic integration checks covering live process enumeration, read-only process inspection, architecture checks, executable memory sampling, IAT coverage, module inventory, API entrypoint reads, finding integrity, and report counter consistency.
             - Windows x64 executable build attached as hook-fucker.exe.
             - SHA-256 checksum file for release integrity.
             - Author credit under the startup ASCII art: made by diquu -- made with <3.
 
             [/] Improved
+            - Expanded the startup animation timing and refreshed the ASCII art, progress bar, and console status layout.
+            - Aligned the Cargo package version with the published v0.1 release line (0.1.0).
             - Expanded Windows CI to run the 50-case dynamic suite, unit tests, static analysis, release build, formatting, and Clippy.
             - Release workflow validates formatting, compilation, unit tests, and dynamic Windows integration tests before publishing.
             - Dynamic integration tests share a cached live-process scan report to avoid repeating expensive full memory walks for every assertion.
