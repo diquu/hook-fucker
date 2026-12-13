@@ -55,6 +55,14 @@ pub const KERNELBASE_APIS: &[&str] = &[
     "FindNextFileW",
     "GetFileAttributesW",
     "DeleteFileW",
+    "RegOpenKeyExW",
+    "RegQueryValueExW",
+    "RegEnumKeyExW",
+    "RegEnumValueW",
+    "RegSetValueExW",
+    "RegDeleteValueW",
+    "RegCreateKeyExW",
+    "RegGetValueW",
 ];
 
 pub const ADVAPI32_APIS: &[&str] = &[
