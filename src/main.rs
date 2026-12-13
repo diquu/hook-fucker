@@ -30,6 +30,12 @@ fn main() -> Result<()> {
     let mut unreadable_regions = 0usize;
     let mut bytes_read = 0usize;
     let mut iat_redirections = 0usize;
+    let mut iat_checked_processes = 0usize;
+    let mut iat_incomplete_processes = 0usize;
+    let mut iat_modules_seen = 0usize;
+    let mut iat_modules_parsed = 0usize;
+    let mut iat_modules_unparsed = 0usize;
+    let mut iat_apis_resolved = 0usize;
     let mut findings_total = 0usize;
     let mut reports = Vec::new();
     let mut errors = Vec::new();
@@ -50,6 +56,16 @@ fn main() -> Result<()> {
                 unreadable_regions += report.regions_unreadable;
                 bytes_read += report.bytes_read;
                 iat_redirections += report.iat_hooks_found;
+                if report.iat_checked {
+                    iat_checked_processes += 1;
+                    iat_modules_seen += report.iat_modules_seen;
+                    iat_modules_parsed += report.iat_modules_parsed;
+                    iat_modules_unparsed += report.iat_modules_unparsed;
+                    iat_apis_resolved += report.iat_apis_resolved;
+                    if !report.iat_complete {
+                        iat_incomplete_processes += 1;
+                    }
+                }
                 findings_total += report.findings.len();
                 reports.push((process_info.clone(), report));
             }
@@ -65,7 +81,10 @@ fn main() -> Result<()> {
     progress.finish();
 
     for (process_info, report) in reports {
-        if report.inaccessible || !report.findings.is_empty() {
+        if report.inaccessible
+            || !report.findings.is_empty()
+            || (report.iat_checked && !report.iat_complete)
+        {
             println!(
                 "\nPROCESS  {}  (PID {})",
                 process_info.name, process_info.pid
@@ -74,6 +93,16 @@ fn main() -> Result<()> {
 
         if report.inaccessible {
             println!("  [UNAVAILABLE] Process memory could not be opened.");
+        }
+        if report.iat_checked && !report.iat_complete {
+            println!(
+                "  [IAT INCOMPLETE] {}",
+                report.iat_issue.unwrap_or("IAT coverage is incomplete.")
+            );
+            println!(
+                "      Modules parsed: {}/{}; configured APIs resolved: {}/6",
+                report.iat_modules_parsed, report.iat_modules_seen, report.iat_apis_resolved
+            );
         }
 
         for finding in report.findings {
@@ -107,8 +136,13 @@ fn main() -> Result<()> {
     println!("Regions partially readable:  {partial_regions}");
     println!("Regions unreadable:          {unreadable_regions}");
     println!("Bytes read:                  {bytes_read}");
-    println!("IAT redirections:            {iat_redirections}");
-    println!("Findings:                    {findings_total}");
+    println!("IAT checks attempted:        {iat_checked_processes}");
+    println!("IAT checks incomplete:       {iat_incomplete_processes}");
+    println!("IAT modules parsed:           {iat_modules_parsed}/{iat_modules_seen}");
+    println!("IAT modules not parsed:       {iat_modules_unparsed}");
+    println!("IAT API exports resolved:     {iat_apis_resolved}");
+    println!("IAT redirections:             {iat_redirections}");
+    println!("Findings:                     {findings_total}");
     println!("Elapsed:                     {:.2?}", started.elapsed());
 
     if findings_total == 0 {
