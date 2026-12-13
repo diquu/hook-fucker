@@ -48,6 +48,9 @@ pub struct ScanReport {
     pub iat_apis_resolved: usize,
     pub iat_issue: Option<&'static str>,
     pub iat_hooks_found: usize,
+    pub api_entrypoints_checked: usize,
+    pub api_entrypoints_unreadable: usize,
+    pub api_entrypoint_inline_findings: usize,
     pub findings: Vec<Finding>,
 }
 
@@ -203,6 +206,45 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
         report.iat_apis_resolved = iat_report.apis_resolved;
         report.iat_issue = iat_report.issue;
         report.iat_hooks_found = iat_report.findings.len();
+        for api in &iat_report.api_exports {
+            let mut buffer = [0u8; 16];
+            let mut bytes_read = 0usize;
+            let ok = windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory(
+                handle.0,
+                api.address as *const _,
+                buffer.as_mut_ptr().cast(),
+                buffer.len(),
+                &mut bytes_read,
+            );
+            if ok == 0 || bytes_read < 6 {
+                report.api_entrypoints_unreadable += 1;
+                continue;
+            }
+
+            report.api_entrypoints_checked += 1;
+            for hit in hooks::inspect_at(&buffer[..bytes_read], api.address as u64) {
+                let (target, target_slot) = match hit.target_kind {
+                    TargetKind::IndirectSlot => {
+                        let slot = hit.target;
+                        let destination = slot
+                            .and_then(|value| read_remote_pointer(handle.0, value as usize));
+                        (destination, slot)
+                    }
+                    TargetKind::Unresolved => (None, None),
+                    _ => (hit.target, None),
+                };
+
+                report.api_entrypoint_inline_findings += 1;
+                report.findings.push(Finding {
+                    severity: "REVIEW",
+                    description: format!("ntdll!{}: {}", api.name, hit.description),
+                    address: api.address.saturating_add(hit.offset),
+                    target,
+                    target_slot,
+                    target_module: None,
+                });
+            }
+        }
         let module_inventory = iat_report.modules;
         for finding in &mut report.findings {
             finding.target_module = finding
