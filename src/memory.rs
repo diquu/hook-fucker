@@ -17,6 +17,7 @@ pub struct Finding {
     pub severity: &'static str,
     pub description: String,
     pub address: usize,
+    pub target: Option<u64>,
 }
 
 #[derive(Debug, Default)]
@@ -95,6 +96,7 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
                             severity: hit.severity,
                             description: hit.description.to_string(),
                             address: base.saturating_add(hit.offset),
+                            target: hit.target,
                         });
                     }
                 }
@@ -110,6 +112,7 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
                 severity: "REVIEW",
                 description: format!("ntdll!{} IAT entry redirected from loaded ntdll export", hit.api),
                 address: hit.slot,
+                target: None,
             });
         }
 
