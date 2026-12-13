@@ -5,7 +5,7 @@ use crate::{
 };
 use anyhow::Result;
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, HANDLE},
+    Foundation::{CloseHandle, GetLastError, HANDLE},
     System::{
         Memory::{
             VirtualQueryEx, MEMORY_BASIC_INFORMATION, MEM_COMMIT, PAGE_EXECUTE, PAGE_EXECUTE_READ,
@@ -14,8 +14,6 @@ use windows_sys::Win32::{
         Threading::{IsWow64Process, OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ},
     },
 };
-
-const MAX_REGION_SAMPLE: usize = 1024 * 1024;
 
 #[derive(Debug)]
 pub struct Finding {
@@ -30,14 +28,11 @@ pub struct Finding {
 #[derive(Debug, Default)]
 pub struct ScanReport {
     pub inaccessible: bool,
+    pub open_error: Option<u32>,
     pub architecture_checked: bool,
     pub unsupported_bitness: bool,
     pub architecture_check_failed: bool,
     pub regions_scanned: usize,
-    pub regions_truncated: usize,
-    pub regions_partial: usize,
-    pub regions_unreadable: usize,
-    pub bytes_read: usize,
     pub iat_checked: bool,
     pub iat_complete: bool,
     pub iat_modules_seen: usize,
@@ -52,6 +47,50 @@ pub struct ScanReport {
     pub api_entrypoints_unreadable: usize,
     pub api_entrypoint_inline_findings: usize,
     pub findings: Vec<Finding>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RedirectClass {
+    ProcessLocal,
+    RuntimeDispatch,
+    ExternalModule,
+    Unattributed,
+}
+
+const RUNTIME_MODULES: &[&str] = &[
+    "coreclr.dll",
+    "clr.dll",
+    "clrjit.dll",
+    "mscorwks.dll",
+    "mscoree.dll",
+    "kernelbase.dll",
+    "kernel32.dll",
+    "ntdll.dll",
+    "win32u.dll",
+    "user32.dll",
+    "gdi32.dll",
+    "gdi32full.dll",
+    "ucrtbase.dll",
+    "vcruntime140.dll",
+];
+
+pub fn classify_redirect(process_name: &str, target_module: Option<&str>) -> RedirectClass {
+    let Some(target_module) = target_module else {
+        return RedirectClass::Unattributed;
+    };
+
+    if target_module.eq_ignore_ascii_case(process_name) {
+        return RedirectClass::ProcessLocal;
+    }
+
+    if RUNTIME_MODULES
+        .iter()
+        .any(|module| target_module.eq_ignore_ascii_case(module))
+    {
+        return RedirectClass::RuntimeDispatch;
+    }
+
+    RedirectClass::ExternalModule
 }
 
 fn is_executable(protect: u32) -> bool {
@@ -107,6 +146,7 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
         if raw_handle.is_null() {
             return Ok(ScanReport {
                 inaccessible: true,
+                open_error: Some(GetLastError()),
                 ..Default::default()
             });
         }
@@ -141,55 +181,11 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
                 break;
             }
 
+            // Executable pages are inventoried, not signature-scanned at arbitrary
+            // page boundaries. JIT code, runtime stubs and page padding routinely
+            // begin with branch opcodes and are not hook evidence by themselves.
             if mbi.State == MEM_COMMIT && is_executable(mbi.Protect) {
                 report.regions_scanned += 1;
-                let read_len = size.min(MAX_REGION_SAMPLE);
-                if size > read_len {
-                    report.regions_truncated += 1;
-                }
-
-                let mut buffer = vec![0u8; read_len];
-                let mut bytes_read = 0usize;
-                let ok = windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory(
-                    handle.0,
-                    base as *const _,
-                    buffer.as_mut_ptr().cast(),
-                    read_len,
-                    &mut bytes_read,
-                );
-
-                report.bytes_read = report.bytes_read.saturating_add(bytes_read);
-                if bytes_read > 0 && bytes_read < read_len {
-                    report.regions_partial += 1;
-                }
-                if bytes_read == 0 || (ok == 0 && bytes_read < 6) {
-                    report.regions_unreadable += 1;
-                }
-
-                if bytes_read >= 6 {
-                    for hit in hooks::inspect_at(&buffer[..bytes_read], base as u64) {
-                        let (target, target_slot) = match hit.target_kind {
-                            TargetKind::IndirectSlot => {
-                                let slot = hit.target;
-                                let destination = slot.and_then(|value| {
-                                    read_remote_pointer(handle.0, value as usize)
-                                });
-                                (destination, slot)
-                            }
-                            TargetKind::Unresolved => (None, None),
-                            _ => (hit.target, None),
-                        };
-
-                        report.findings.push(Finding {
-                            severity: hit.severity,
-                            description: hit.description.to_string(),
-                            address: base.saturating_add(hit.offset),
-                            target,
-                            target_slot,
-                            target_module: None,
-                        });
-                    }
-                }
             }
 
             address = next;
@@ -206,6 +202,7 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
         report.iat_apis_resolved = iat_report.apis_resolved;
         report.iat_issue = iat_report.issue;
         report.iat_hooks_found = iat_report.findings.len();
+
         for api in &iat_report.api_exports {
             let mut buffer = [0u8; 16];
             let mut bytes_read = 0usize;
@@ -236,7 +233,7 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
 
                 report.api_entrypoint_inline_findings += 1;
                 report.findings.push(Finding {
-                    severity: "REVIEW",
+                    severity: "REDIRECT",
                     description: format!("ntdll!{}: {}", api.name, hit.description),
                     address: api.address.saturating_add(hit.offset),
                     target,
@@ -245,17 +242,19 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
                 });
             }
         }
+
         let module_inventory = iat_report.modules;
         for finding in &mut report.findings {
             finding.target_module = finding
                 .target
                 .and_then(|target| module_for_address(target, &module_inventory));
         }
+
         for hit in iat_report.findings {
             report.findings.push(Finding {
-                severity: "REVIEW",
+                severity: "IAT",
                 description: format!(
-                    "{}: ntdll!{} IAT entry redirected from the loaded ntdll export",
+                    "{}: ntdll!{} IAT slot differs from the resolved export",
                     hit.source_module, hit.api
                 ),
                 address: hit.slot,
@@ -300,5 +299,37 @@ mod tests {
         assert!(!is_executable(PAGE_NOACCESS));
         assert!(is_executable(PAGE_EXECUTE_READ));
         assert!(is_executable(PAGE_EXECUTE_READWRITE));
+    }
+
+    #[test]
+    fn redirects_into_the_process_image_are_classified_as_local() {
+        assert_eq!(
+            classify_redirect("zen.exe", Some("ZEN.EXE")),
+            RedirectClass::ProcessLocal
+        );
+    }
+
+    #[test]
+    fn known_runtime_targets_are_not_classified_as_external() {
+        assert_eq!(
+            classify_redirect("app.exe", Some("coreclr.dll")),
+            RedirectClass::RuntimeDispatch
+        );
+    }
+
+    #[test]
+    fn unrelated_module_targets_require_review() {
+        assert_eq!(
+            classify_redirect("app.exe", Some("ksandbox.dll")),
+            RedirectClass::ExternalModule
+        );
+    }
+
+    #[test]
+    fn unknown_targets_are_not_assumed_clean() {
+        assert_eq!(
+            classify_redirect("app.exe", None),
+            RedirectClass::Unattributed
+        );
     }
 }
