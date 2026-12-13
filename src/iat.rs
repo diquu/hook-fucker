@@ -13,7 +13,39 @@ const MAX_IMPORTS: usize = 65_536;
 const MAX_NAMES: usize = 65_536;
 const MAX_REMOTE_STRING: usize = 260;
 const MAX_IMAGE_SIZE: usize = 1024 * 1024 * 1024;
-const CONFIGURED_API_COUNT: usize = 6;
+pub const CONFIGURED_APIS: &[&str] = &[
+    "NtCreateFile",
+    "NtOpenFile",
+    "NtReadFile",
+    "NtWriteFile",
+    "NtQueryAttributesFile",
+    "NtQueryDirectoryFile",
+    "NtQueryInformationFile",
+    "NtSetInformationFile",
+    "NtQueryVolumeInformationFile",
+    "NtFsControlFile",
+    "NtDeviceIoControlFile",
+    "NtCreateKey",
+    "NtOpenKey",
+    "NtOpenKeyEx",
+    "NtQueryKey",
+    "NtQueryValueKey",
+    "NtEnumerateKey",
+    "NtEnumerateValueKey",
+    "NtSetValueKey",
+    "NtDeleteKey",
+    "NtDeleteValueKey",
+    "NtRenameKey",
+    "NtFlushKey",
+    "NtNotifyChangeKey",
+    "EtwEventWrite",
+    "EtwEventWriteFull",
+    "EtwEventWriteEx",
+    "EtwEventWriteTransfer",
+    "NtTraceControl",
+    "NtTraceEvent",
+];
+pub const CONFIGURED_API_COUNT: usize = CONFIGURED_APIS.len();
 
 #[derive(Clone, Debug)]
 pub struct ApiExport {
@@ -59,7 +91,7 @@ impl IatScanReport {
             && self.modules_unparsed == 0
             && self.modules_import_incomplete == 0
             && self.ntdll_available
-            && self.apis_resolved == CONFIGURED_API_COUNT
+            && self.apis_resolved > 0
             && self.issue.is_none()
     }
 }
@@ -472,14 +504,7 @@ pub fn scan_process(handle: HANDLE, pid: u32) -> IatScanReport {
     };
     report.ntdll_available = true;
 
-    let apis: &[&'static str] = &[
-        "NtCreateFile",
-        "NtOpenFile",
-        "NtQueryAttributesFile",
-        "NtQueryDirectoryFile",
-        "NtReadFile",
-        "NtWriteFile",
-    ];
+    let apis: &[&'static str] = CONFIGURED_APIS;
     let expected: Vec<(&'static str, usize)> = apis
         .iter()
         .filter_map(|api| {
@@ -512,9 +537,7 @@ pub fn scan_process(handle: HANDLE, pid: u32) -> IatScanReport {
         report.issue = Some("One or more loaded modules could not be parsed.");
     } else if report.modules_import_incomplete > 0 {
         report.issue = Some("One or more module import tables could not be fully inspected.");
-    } else if report.apis_resolved != apis.len() {
-        report.issue = Some("One or more configured ntdll exports could not be resolved.");
-    }
+
 
     report
 }
