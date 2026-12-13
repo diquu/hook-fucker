@@ -572,29 +572,50 @@ pub fn print_error(message: &str) {
 }
 
 pub struct ProgressBar {
-    width: usize,
     total: usize,
 }
 
 impl ProgressBar {
     pub fn new(total: usize) -> Self {
-        Self { width: 34, total }
+        Self { total }
     }
 
     pub fn update(&self, completed: usize, label: &str, pid: u32) {
         let completed = completed.min(self.total);
-        let percent = completed
-            .saturating_mul(100)
-            .checked_div(self.total)
-            .unwrap_or(100);
-        let filled = percent * self.width / 100;
-        let bar = format!("{}{}", "#".repeat(filled), "-".repeat(self.width - filled));
-        let name: String = label.chars().take(20).collect();
+        let percent = if self.total == 0 {
+            100
+        } else {
+            completed.saturating_mul(100) / self.total
+        };
+        let columns = terminal::size()
+            .map(|(width, _)| usize::from(width))
+            .unwrap_or(100)
+            .max(60);
+        let count_width = self.total.max(1).to_string().len();
+        let name_width = columns.saturating_sub(56).div_ceil(2).clamp(8, 20);
+        let fixed_width = 20 + count_width * 2 + name_width + pid.to_string().len();
+        let bar_width = columns.saturating_sub(fixed_width).clamp(8, 34);
+        let filled = percent * bar_width / 100;
+        let bar = format!("{}{}", "#".repeat(filled), "-".repeat(bar_width - filled));
+        let name: String = label
+            .chars()
+            .take(name_width)
+            .map(|character| {
+                if character.is_control() {
+                    ' '
+                } else if character.is_ascii() {
+                    character
+                } else {
+                    '?'
+                }
+            })
+            .collect();
         let mut stdout = io::stdout();
         let line = format!(
-            "\r  [{bar}] {percent:3}%  {completed:>3}/{:>3}  {:<20}  {pid}",
-            self.total, name
+            "  [{bar}] {percent:>3}%  {completed:>count_width$}/{total:>count_width$}  {name:<name_width$}  PID {pid}",
+            total = self.total
         );
+        let _ = execute!(stdout, Print("\\r"), Clear(ClearType::CurrentLine));
         if ANSI_OUTPUT_ENABLED.load(Ordering::Relaxed) {
             let _ = execute!(
                 stdout,

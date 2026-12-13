@@ -139,27 +139,74 @@ fn push_utf16_run(output: &mut Vec<String>, current: &mut Vec<u16>) {
 }
 
 fn looks_like_path_or_registry_key(value: &str) -> bool {
+    if value.is_empty() || !value.chars().all(is_safe_path_character) {
+        return false;
+    }
+
     let lower = value.to_ascii_lowercase();
-    lower.contains(":\\")
-        || lower.starts_with("\\\\")
-        || lower.starts_with("\\device\\")
-        || lower.starts_with("\\??\\")
-        || lower.starts_with("\\registry\\")
-        || lower.starts_with("hklm\\")
-        || lower.starts_with("hkcu\\")
-        || lower.starts_with("hkey_local_machine\\")
-        || lower.starts_with("hkey_current_user\\")
-        || (lower.contains('\\')
-            && [
-                ".exe", ".dll", ".sys", ".dat", ".db", ".pf", ".etl", ".evtx",
-            ]
-            .iter()
-            .any(|extension| lower.contains(extension)))
+    let components = |path: &str| {
+        path.split('\\')
+            .filter(|component| !component.is_empty())
+            .count()
+    };
+
+    if lower.starts_with("\\registry\\") {
+        return components(&value["\\Registry\\".len()..]) >= 2;
+    }
+    if lower.starts_with("\\device\\") {
+        return components(&value["\\Device\\".len()..]) >= 2;
+    }
+    if lower.starts_with("\\??\\") {
+        let remainder = &value["\\??\\".len()..];
+        let lower_remainder = remainder.to_ascii_lowercase();
+        if lower_remainder.starts_with("unc\\") {
+            return components(&remainder["UNC\\".len()..]) >= 2;
+        }
+        return is_drive_path(remainder)
+            || (lower_remainder.starts_with("\\device\\")
+                && components(&remainder["\\Device\\".len()..]) >= 2);
+    }
+    if lower.starts_with("hklm\\") {
+        return components(&value["HKLM\\".len()..]) >= 2;
+    }
+    if lower.starts_with("hkcu\\") {
+        return components(&value["HKCU\\".len()..]) >= 2;
+    }
+    if lower.starts_with("hkey_local_machine\\") {
+        return components(&value["HKEY_LOCAL_MACHINE\\".len()..]) >= 2;
+    }
+    if lower.starts_with("hkey_current_user\\") {
+        return components(&value["HKEY_CURRENT_USER\\".len()..]) >= 2;
+    }
+    if lower.starts_with("\\\\") {
+        return components(value.trim_start_matches('\\')) >= 2;
+    }
+
+    is_drive_path(value)
+}
+
+fn is_drive_path(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() >= 4
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && bytes[2] == b'\\'
+        && value.split('\\').filter(|part| !part.is_empty()).count() >= 3
+}
+
+fn is_safe_path_character(character: char) -> bool {
+    character.is_alphanumeric()
+        || character.is_whitespace()
+        || "\\\\/:._-+()[]{}$%#&@'~,=;!".contains(character)
 }
 
 fn normalize_candidate(value: &str) -> String {
     value
-        .trim_matches(|character: char| character.is_whitespace() || character == '\0')
+        .trim_matches(|character: char| {
+            character.is_whitespace()
+                || character == '\0'
+                || matches!(character, ',' | ';' | '"' | '\'' | ')')
+        })
         .to_string()
 }
 
@@ -184,6 +231,40 @@ mod tests {
         assert!(result
             .iter()
             .any(|candidate| candidate.contains("Registry\\Machine\\SYSTEM")));
+    }
+
+    #[test]
+    fn rejects_incomplete_nt_and_unc_prefixes() {
+        for value in [
+            r"\\",
+            r"\\server",
+            r"\??\UNC",
+            r"\??\UNC\127.0.0.1",
+            r"\Device",
+            r"\device",
+        ] {
+            assert!(
+                !looks_like_path_or_registry_key(value),
+                "unexpected path candidate: {value}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_utf16_binary_debris_that_only_looks_like_a_unc_prefix() {
+        let value = r"\\瘮獢";
+        let bytes: Vec<u8> = value.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert!(extract_path_literals_from_bytes(&bytes).is_empty());
+    }
+
+    #[test]
+    fn keeps_valid_nt_device_and_registry_paths() {
+        assert!(looks_like_path_or_registry_key(
+            r"\Device\HarddiskVolume3\ProgramData\sample.dat"
+        ));
+        assert!(looks_like_path_or_registry_key(
+            r"\Registry\Machine\SOFTWARE\Microsoft\Example"
+        ));
     }
 
     #[test]

@@ -36,7 +36,7 @@ enum Target {
     Service(&'static [&'static str]),
     Process(&'static [&'static str]),
     ServiceOrProcess(&'static [&'static str], &'static [&'static str]),
-    AllProcesses,
+    KernelOnly(&'static str),
 }
 
 #[derive(Clone, Copy)]
@@ -143,15 +143,6 @@ const USERASSIST_APIS: &[&str] = &[
     "RegGetValueW",
 ];
 
-const USN_APIS: &[&str] = &[
-    "NtCreateFile",
-    "NtOpenFile",
-    "NtFsControlFile",
-    "NtDeviceIoControlFile",
-    "CreateFileW",
-    "DeviceIoControl",
-];
-
 const AMCACHE_APIS: &[&str] = &[
     "NtCreateFile",
     "NtOpenFile",
@@ -220,8 +211,8 @@ const PROFILES: &[Profile] = &[
     },
     Profile {
         name: "BAM",
-        target: Target::AllProcesses,
-        apis: REGISTRY_APIS,
+        target: Target::KernelOnly("BAM kernel driver and callback surfaces (bam.sys)"),
+        apis: &[],
         kernel_visibility_required: true,
     },
     Profile {
@@ -232,8 +223,8 @@ const PROFILES: &[Profile] = &[
     },
     Profile {
         name: "USN JOURNAL",
-        target: Target::AllProcesses,
-        apis: USN_APIS,
+        target: Target::KernelOnly("USN Journal filesystem / NTFS kernel path"),
+        apis: &[],
         kernel_visibility_required: true,
     },
     Profile {
@@ -354,17 +345,11 @@ fn assess_one(
 
             service_inventory_available && !target_processes.is_empty()
         }
-        Target::AllProcesses => {
-            target_processes.extend(processes.iter());
-            !target_processes.is_empty()
-        }
+        Target::KernelOnly(_) => false,
     };
 
     let target_summary = match profile.target {
-        Target::AllProcesses => format!(
-            "all running processes ({} instances)",
-            target_processes.len()
-        ),
+        Target::KernelOnly(scope) => scope.to_string(),
         Target::Process(names) => {
             let labels = names.join(", ");
             format!("{labels} ({} instance(s))", target_processes.len())
@@ -383,9 +368,15 @@ fn assess_one(
                         .find(|process| process.pid == service.pid)
                         .map(|process| process.name.as_str())
                         .unwrap_or("host not in process snapshot");
+                    let shared = other_services_on_host(service.pid, services, names);
+                    let shared_note = if shared.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" (shared host; also runs: {})", shared.join(", "))
+                    };
                     format!(
-                        "{} [{}] -> {} PID {}",
-                        service.name, service.state, host, service.pid
+                        "{} [{}] -> {} PID {}{}",
+                        service.name, service.state, host, service.pid, shared_note
                     )
                 })
                 .collect();
@@ -410,9 +401,15 @@ fn assess_one(
                         .find(|process| process.pid == service.pid)
                         .map(|process| process.name.as_str())
                         .unwrap_or("host not in process snapshot");
+                    let shared = other_services_on_host(service.pid, services, service_names);
+                    let shared_note = if shared.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" (shared host; also runs: {})", shared.join(", "))
+                    };
                     format!(
-                        "{} [{}] -> {} PID {}",
-                        service.name, service.state, host, service.pid
+                        "{} [{}] -> {} PID {}{}",
+                        service.name, service.state, host, service.pid, shared_note
                     )
                 })
                 .collect();
@@ -440,6 +437,27 @@ fn assess_one(
         }
     };
 
+    let mut shared_service_names = BTreeSet::<String>::new();
+    let selected_service_names = match profile.target {
+        Target::Service(names) => Some(names),
+        Target::ServiceOrProcess(names, _) => Some(names),
+        _ => None,
+    };
+    if let Some(selected_names) = selected_service_names {
+        for service in services.iter().filter(|service| {
+            service.state == "RUNNING"
+                && selected_names
+                    .iter()
+                    .any(|name| service.name.eq_ignore_ascii_case(name))
+        }) {
+            shared_service_names.extend(
+                other_services_on_host(service.pid, services, selected_names)
+                    .into_iter(),
+            );
+        }
+    }
+    let service_host_ambiguous = !shared_service_names.is_empty();
+
     let mut evidence = Vec::new();
     let mut coverage_complete = target_known;
     let required: BTreeSet<&str> = profile.apis.iter().copied().collect();
@@ -454,7 +472,7 @@ fn assess_one(
             .findings
             .iter()
             .filter(|finding| required.contains(finding.api))
-            .filter(|finding| is_interception_evidence(finding))
+            .filter(|finding| is_interception_evidence(finding, &process.name))
         {
             let destination = match (
                 finding.target_module.as_deref(),
@@ -485,8 +503,10 @@ fn assess_one(
     evidence.sort();
     evidence.dedup();
 
-    let status = if !evidence.is_empty() {
+    let status = if !evidence.is_empty() && !service_host_ambiguous {
         ArtifactStatus::Hooked
+    } else if !evidence.is_empty() {
+        ArtifactStatus::Unknown
     } else if coverage_complete && !profile.kernel_visibility_required {
         ArtifactStatus::Clean
     } else {
@@ -494,19 +514,10 @@ fn assess_one(
     };
 
     let detail = match status {
-        ArtifactStatus::Hooked => {
-            if profile.kernel_visibility_required {
-                format!(
-                    "User-mode interception evidence found ({} indicator(s)); kernel driver, callback, and filesystem-filter coverage remains unavailable.",
-                    evidence.len()
-                )
-            } else {
-                format!(
-                    "Interception evidence found in the mapped API scope ({} indicator(s)).",
-                    evidence.len()
-                )
-            }
-        }
+        ArtifactStatus::Hooked => format!(
+            "Configured API interception found in the mapped process scope ({} indicator(s)); the exact file/path effect is not traced.",
+            evidence.len()
+        ),
         ArtifactStatus::Clean => {
             format!(
                 "No configured user-mode hook indicators in {} inspected process(es).",
@@ -514,21 +525,26 @@ fn assess_one(
             )
         }
         ArtifactStatus::Unknown => {
-            let reason = if profile.kernel_visibility_required {
-                "Kernel driver, callback, or filesystem-filter visibility is not covered by this user-mode scan."
+            if profile.kernel_visibility_required {
+                "Kernel-only artifact: arbitrary user-mode redirects in unrelated processes are not evidence. Driver code, callback/dispatch targets, and filesystem filter callbacks are not inspected.".to_string()
+            } else if service_host_ambiguous && !evidence.is_empty() {
+                format!(
+                    "Process-level redirect(s) were found in a shared service host, also running: {}; they cannot be attributed specifically to {}.",
+                    shared_service_names.iter().cloned().collect::<Vec<_>>().join(", "),
+                    profile.name
+                )
             } else if !service_inventory_available
                 && matches!(
                     profile.target,
                     Target::Service(_) | Target::ServiceOrProcess(_, _)
                 )
             {
-                "Windows service inventory is unavailable."
+                "Windows service inventory is unavailable.".to_string()
             } else if !target_known {
-                "The mapped service or process is not available in this snapshot."
+                "The mapped service or process is not available in this snapshot.".to_string()
             } else {
-                "One or more mapped processes or required API checks have incomplete coverage."
-            };
-            reason.to_string()
+                "One or more mapped processes or required API checks have incomplete coverage.".to_string()
+            }
         }
     };
 
@@ -541,28 +557,58 @@ fn assess_one(
     }
 }
 
-fn is_interception_evidence(finding: &Finding) -> bool {
-    if finding.severity == "REDIRECT" {
-        let source = finding.library.to_ascii_lowercase();
-        let target = finding
-            .target_module
-            .as_deref()
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-
-        // Advapi32 registry exports commonly forward to their real KernelBase
-        // implementations. KernelBase wrappers also dispatch into lower-level
-        // Windows modules. These OS-to-OS transfers are not third-party hooks.
-        if source == target
-            || (source == "advapi32.dll" && target == "kernelbase.dll")
-            || (source == "kernelbase.dll"
-                && matches!(target.as_str(), "kernel32.dll" | "ntdll.dll"))
-        {
-            return false;
-        }
+pub fn is_process_hook_candidate(finding: &Finding, process_name: &str) -> bool {
+    if !matches!(finding.severity, "REDIRECT" | "IAT") {
+        return false;
     }
 
-    matches!(finding.severity, "REDIRECT" | "IAT")
+    let Some(target_module) = finding.target_module.as_deref() else {
+        // An unresolved destination is a raw pattern, not attributable evidence.
+        return false;
+    };
+
+    let source = finding.library.to_ascii_lowercase();
+    let target = target_module.to_ascii_lowercase();
+
+    // Redirects into the process image are commonly app-local thunks or runtime
+    // instrumentation. They are not enough to claim an artifact-specific hook.
+    if target_module.eq_ignore_ascii_case(process_name) || source == target {
+        return false;
+    }
+
+    // Advapi32 registry exports commonly forward to KernelBase; KernelBase
+    // wrappers dispatch to lower-level Windows exports.
+    if (source == "advapi32.dll" && target == "kernelbase.dll")
+        || (source == "kernelbase.dll"
+            && matches!(target.as_str(), "kernel32.dll" | "ntdll.dll"))
+    {
+        return false;
+    }
+
+    true
+}
+
+fn is_interception_evidence(finding: &Finding, process_name: &str) -> bool {
+    is_process_hook_candidate(finding, process_name)
+}
+
+fn other_services_on_host(
+    pid: u32,
+    services: &[ServiceInfo],
+    selected_names: &[&str],
+) -> Vec<String> {
+    services
+        .iter()
+        .filter(|service| service.pid == pid && service.state == "RUNNING")
+        .filter(|service| {
+            !selected_names
+                .iter()
+                .any(|name| service.name.eq_ignore_ascii_case(name))
+        })
+        .map(|service| service.name.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
 }
 
 pub fn api_groups() -> (
@@ -718,10 +764,105 @@ mod tests {
     }
 
     #[test]
+    fn redirects_into_the_process_executable_are_not_counted_as_hooks() {
+        let finding = Finding {
+            severity: "REDIRECT",
+            api: "NtOpenKey",
+            library: "ntdll.dll".to_string(),
+            description: "application-local redirect".to_string(),
+            address: 0x1000,
+            target: Some(0x2000),
+            target_slot: None,
+            target_module: Some("zen.exe".to_string()),
+            target_module_path: Some("C:\\Program Files\\Zen Browser\\zen.exe".to_string()),
+        };
+
+        assert!(!is_process_hook_candidate(&finding, "zen.exe"));
+    }
+
+    #[test]
+    fn unrelated_process_redirects_do_not_mark_bam_or_usn_hooked() {
+        let process = ProcessInfo {
+            pid: 777,
+            name: "wpscloudsvr.exe".to_string(),
+        };
+        let mut report = ScanReport {
+            iat_complete: true,
+            ..Default::default()
+        };
+        report.findings.push(Finding {
+            severity: "REDIRECT",
+            api: "NtCreateFile",
+            library: "ntdll.dll".to_string(),
+            description: "WPS sandbox interception".to_string(),
+            address: 0x1000,
+            target: Some(0x2000),
+            target_slot: None,
+            target_module: Some("ksandbox.dll".to_string()),
+            target_module_path: Some("C:\\Program Files\\WPS\\ksandbox.dll".to_string()),
+        });
+        let scans = HashMap::from([(process.pid, report)]);
+        let results = assess(&[process], &[], &scans, true);
+
+        for name in ["BAM", "USN JOURNAL"] {
+            let result = results.iter().find(|result| result.name == name).unwrap();
+            assert_eq!(result.status, ArtifactStatus::Unknown);
+            assert!(result.evidence.is_empty());
+            assert!(result.target_summary.contains("kernel"));
+        }
+    }
+
+    #[test]
+    fn shared_svchost_redirect_is_not_attributed_to_sysmain() {
+        let process = ProcessInfo {
+            pid: 2228,
+            name: "svchost.exe".to_string(),
+        };
+        let services = vec![
+            ServiceInfo {
+                name: "SysMain".to_string(),
+                display_name: "SysMain".to_string(),
+                pid: process.pid,
+                state: "RUNNING",
+            },
+            ServiceInfo {
+                name: "DiagTrack".to_string(),
+                display_name: "DiagTrack".to_string(),
+                pid: process.pid,
+                state: "RUNNING",
+            },
+        ];
+        let mut report = ScanReport {
+            iat_complete: true,
+            ..Default::default()
+        };
+        for api in SYSMAIN_APIS {
+            report.api_entrypoints_checked_names.insert((*api).to_string());
+        }
+        report.findings.push(Finding {
+            severity: "REDIRECT",
+            api: "NtCreateFile",
+            library: "ntdll.dll".to_string(),
+            description: "third-party module redirect".to_string(),
+            address: 0x1000,
+            target: Some(0x2000),
+            target_slot: None,
+            target_module: Some("sample-hook.dll".to_string()),
+            target_module_path: Some("C:\\Program Files\\Sample\\sample-hook.dll".to_string()),
+        });
+        let scans = HashMap::from([(process.pid, report)]);
+        let results = assess(&[process.clone()], &services, &scans, true);
+        let sysmain = results.iter().find(|result| result.name == "SYSMAIN").unwrap();
+
+        assert_eq!(sysmain.status, ArtifactStatus::Unknown);
+        assert!(sysmain.detail.contains("shared service host"));
+        assert!(sysmain.target_summary.contains("DiagTrack"));
+    }
+
+    #[test]
     fn api_scopes_are_distinct_and_cover_expected_families() {
         assert!(SYSMAIN_APIS.contains(&"NtWriteFile"));
         assert!(USERASSIST_APIS.contains(&"NtQueryValueKey"));
-        assert!(USN_APIS.contains(&"NtFsControlFile"));
         assert!(AMCACHE_APIS.contains(&"NtSetValueKey"));
         assert!(SERVICE_IO_APIS.contains(&"EtwEventWrite"));
         assert!(FILE_APIS.contains(&"NtDeviceIoControlFile"));

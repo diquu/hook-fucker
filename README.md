@@ -21,7 +21,7 @@ DPS:         CLEAN / HOOKED / UNKNOWN
 DIAGTRACK:   CLEAN / HOOKED / UNKNOWN
 ```
 
-The scan maps SysMain, SRUM, DPS, and DiagTrack to their active service host processes; UserAssist to Explorer; Amcache to the InventorySvc/AeLookupSvc hosts and the Compatibility Appraiser process when present; and BAM/USN to the broader user-mode process set. The report shows each artifact's mapped process or service scope rather than dumping every process and service on the machine.
+The scan maps SysMain, SRUM, DPS, and DiagTrack to their active service host processes; UserAssist to Explorer; and Amcache to the InventorySvc/AeLookupSvc hosts and the Compatibility Appraiser process when present. BAM and USN Journal are kernel-owned scopes: arbitrary redirects in unrelated user-mode processes are not attributed to them, so they remain UNKNOWN until their relevant kernel callback, dispatch, or filesystem-filter code can be inspected. Shared svchost processes are identified in the scope label; a process-level redirect in a shared host is not attributed to one service.
 
 Amcache is an application-inventory/presence artifact; an entry is not proof that a program executed. Its data can be created by the compatibility-appraisal task and by the shim engine during process launch. The scanner maps those known user-mode sources but does not parse or verify the Amcache hive itself.
 
@@ -35,15 +35,17 @@ A finding is attributed to the process, exporting DLL, API name, and destination
 
 ## Status meanings
 
-- **HOOKED** — a configured API redirection or IAT mismatch was found in a process mapped to that artifact.
-- **CLEAN** — the mapped user-mode process/API scope was inspected and no configured hook indicator was found.
-- **UNKNOWN** — the mapped service or process was unavailable, access or API coverage was incomplete, or kernel-mode visibility is required but unavailable.
+- **HOOKED** — an attributable configured API redirection was found in the mapped process scope. This does not prove that the redirect filters a particular filename.
+- **CLEAN** — the mapped user-mode process/API scope was inspected and no configured redirect candidate was found.
+- **UNKNOWN** — the target was unavailable, coverage was incomplete, a redirect was found in a shared service host and could not be tied to one service, or kernel visibility is required.
 
 The scanner inventories kernel-driver services and Filter Manager filters, including filter type, altitude, and instance count where available. This is inventory, not code-integrity verification: BAM and USN Journal remain UNKNOWN unless their relevant kernel callback/dispatch surfaces can actually be inspected. This version does not inspect kernel driver code, registered callback pointers, or filesystem minifilter callback routines. The same limitation applies to kernel SSDT/inline hooks and direct syscalls. WOW64 processes are not decoded by this x64 build. Protected or inaccessible processes remain unknown rather than clean.
 
 ## Important interpretation
 
-A service being stopped does not mean its artifact is clean. A loaded module or an API redirection is not automatically malicious. In particular, legitimate security, compatibility, accessibility, and instrumentation software can install hooks. Review the target module, its path, signature, process owner, and the API affected before drawing a conclusion.
+A process-level redirect candidate is reported separately and is not automatically an artifact hook. App-local redirects into the process executable are excluded from the artifact verdict; known Windows forwarding paths are also filtered. A service being stopped does not mean its artifact is clean. A loaded module or an API redirection is not automatically malicious. Legitimate security, compatibility, sandboxing, accessibility, and instrumentation software can install hooks. Review the target module, its path, signature, process owner, and API affected before drawing a conclusion.
+
+The default report keeps the kernel inventory compact. Use `hook-fucker.exe --verbose` to print every running driver service and every resolved loaded-driver image path; `--help` lists the available options.
 
 This is a focused user-mode hook inspection tool, not a complete malware scanner or a complete forensic integrity verifier.
 
