@@ -162,7 +162,11 @@ mod tests {
 
     #[test]
     fn ignores_normal_syscall_prologue() {
-        assert!(inspect_at(&[0x4C, 0x8B, 0xD1, 0xB8, 1, 0, 0, 0, 0x0F, 0x05, 0xC3], 0x1000).is_empty());
+        assert!(inspect_at(
+            &[0x4C, 0x8B, 0xD1, 0xB8, 1, 0, 0, 0, 0x0F, 0x05, 0xC3],
+            0x1000
+        )
+        .is_empty());
     }
 
     #[test]
