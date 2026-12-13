@@ -88,7 +88,13 @@ pub fn show_intro(version: &str) {
             Color::DarkGrey
         };
 
-        let _ = execute!(stdout, SetForegroundColor(color), Print(line), Print("\r\n"), ResetColor);
+        let _ = execute!(
+            stdout,
+            SetForegroundColor(color),
+            Print(line),
+            Print("\\r\\n"),
+            ResetColor
+        );
         let _ = stdout.flush();
 
         if raw_mode && wait_for_skip(LINE_DELAY) {
