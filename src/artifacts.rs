@@ -26,6 +26,7 @@ impl ArtifactStatus {
 pub struct ArtifactAssessment {
     pub name: &'static str,
     pub status: ArtifactStatus,
+    pub target_summary: String,
     pub detail: String,
     pub evidence: Vec<String>,
 }
@@ -324,6 +325,34 @@ fn assess_one(
         }
     };
 
+    let target_summary = match profile.target {
+        Target::AllProcesses => format!("all running processes ({} instances)", target_processes.len()),
+        Target::Process(names) => {
+            let labels = names.join(", ");
+            format!("{labels} ({} instance(s))", target_processes.len())
+        }
+        Target::Service(names) => {
+            let mapped: Vec<String> = services
+                .iter()
+                .filter(|service| names.iter().any(|name| service.name.eq_ignore_ascii_case(name)))
+                .map(|service| {
+                    let host = processes
+                        .iter()
+                        .find(|process| process.pid == service.pid)
+                        .map(|process| process.name.as_str())
+                        .unwrap_or("host not in process snapshot");
+                    format!("{} [{}] -> {} PID {}", service.name, service.state, host, service.pid)
+                })
+                .collect();
+
+            if mapped.is_empty() {
+                format!("{} (not running or no process ID)", names.join(", "))
+            } else {
+                mapped.join("; ")
+            }
+        }
+    };
+
     let mut evidence = Vec::new();
     let mut coverage_complete = target_known;
     let required: BTreeSet<&str> = profile.apis.iter().copied().collect();
@@ -340,13 +369,21 @@ fn assess_one(
             .filter(|finding| required.contains(finding.api))
             .filter(|finding| is_interception_evidence(finding))
         {
+            let destination = match (
+                finding.target_module.as_deref(),
+                finding.target_module_path.as_deref(),
+            ) {
+                (Some(module), Some(path)) => format!("{module} ({path})"),
+                (Some(module), None) => module.to_string(),
+                (None, _) => "unattributed destination".to_string(),
+            };
             evidence.push(format!(
                 "{} in {} (PID {}): {} -> {}",
                 finding.api,
                 process.name,
                 process.pid,
                 finding.library,
-                finding.target_module.as_deref().unwrap_or("unattributed")
+                destination
             ));
         }
 
@@ -410,6 +447,7 @@ fn assess_one(
     ArtifactAssessment {
         name: profile.name,
         status,
+        target_summary,
         detail,
         evidence,
     }
