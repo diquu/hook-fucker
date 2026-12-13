@@ -102,6 +102,18 @@ pub fn show_intro() {
     let height = usize::from(rows).clamp(24, 42);
     let logo = Logo::new();
     let raw_mode = terminal::enable_raw_mode().is_ok();
+    let output_handle = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
+    let mut original_output_mode = 0u32;
+    let output_mode_saved = unsafe { GetConsoleMode(output_handle, &mut original_output_mode) } != 0;
+
+    if output_mode_saved {
+        unsafe {
+            let _ = SetConsoleMode(
+                output_handle,
+                original_output_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING,
+            );
+        }
+    }
 
     if raw_mode {
         let _ = execute!(stdout, EnableMouseCapture, Hide);
@@ -127,6 +139,11 @@ pub fn show_intro() {
     if raw_mode {
         let _ = execute!(stdout, Show, DisableMouseCapture, ResetColor);
         let _ = terminal::disable_raw_mode();
+    }
+    if output_mode_saved {
+        unsafe {
+            let _ = SetConsoleMode(output_handle, original_output_mode);
+        }
     }
 
     let _ = execute!(stdout, Clear(ClearType::All));
