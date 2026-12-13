@@ -44,12 +44,8 @@ impl VirtualTerminalMode {
             return None;
         }
 
-        if unsafe {
-            SetConsoleMode(
-                handle,
-                original_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING,
-            )
-        } == 0
+        if unsafe { SetConsoleMode(handle, original_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING) }
+            == 0
         {
             return None;
         }
@@ -387,7 +383,6 @@ fn make_frame(time: f32, width: usize, height: usize, logo: &Logo) -> Vec<Cell> 
                 1,
             );
         }
-
     }
 
     draw_stars(&mut cells, width, height, time);
@@ -422,7 +417,6 @@ fn make_frame(time: f32, width: usize, height: usize, logo: &Logo) -> Vec<Cell> 
 
     cells
 }
-
 
 fn render_frame(
     stdout: &mut io::Stdout,
