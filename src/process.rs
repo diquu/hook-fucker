@@ -47,10 +47,13 @@ pub fn enumerate() -> Result<Vec<ProcessInfo>> {
                 .unwrap_or(entry.szExeFile.len());
             let name = String::from_utf16_lossy(&entry.szExeFile[..end]);
 
-            items.push(ProcessInfo {
-                pid: entry.th32ProcessID,
-                name,
-            });
+            // PID 0 is the synthetic System Idle Process, not an inspectable user process.
+            if entry.th32ProcessID != 0 {
+                items.push(ProcessInfo {
+                    pid: entry.th32ProcessID,
+                    name,
+                });
+            }
 
             if Process32NextW(snapshot.0, &mut entry) == 0 {
                 break;
