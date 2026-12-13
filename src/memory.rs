@@ -337,10 +337,10 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
             report.findings.push(Finding {
                 severity: "IAT",
                 api: hit.api,
-                library: "ntdll.dll".to_string(),
+                library: hit.source_library.clone(),
                 description: format!(
-                    "{}: ntdll!{} IAT slot differs from the resolved export",
-                    hit.source_module, hit.api
+                    "{}: {}!{} IAT slot differs from the resolved export",
+                    hit.source_module, hit.source_library, hit.api
                 ),
                 address: hit.slot,
                 target: Some(hit.target),
