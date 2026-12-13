@@ -615,7 +615,7 @@ impl ProgressBar {
             "  [{bar}] {percent:>3}%  {completed:>count_width$}/{total:>count_width$}  {name:<name_width$}  PID {pid}",
             total = self.total
         );
-        let _ = execute!(stdout, Print("\\r"), Clear(ClearType::CurrentLine));
+        let _ = execute!(stdout, Print("\r"), Clear(ClearType::CurrentLine));
         if ANSI_OUTPUT_ENABLED.load(Ordering::Relaxed) {
             let _ = execute!(
                 stdout,

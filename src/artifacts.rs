@@ -450,10 +450,8 @@ fn assess_one(
                     .iter()
                     .any(|name| service.name.eq_ignore_ascii_case(name))
         }) {
-            shared_service_names.extend(
-                other_services_on_host(service.pid, services, selected_names)
-                    .into_iter(),
-            );
+            shared_service_names
+                .extend(other_services_on_host(service.pid, services, selected_names).into_iter());
         }
     }
     let service_host_ambiguous = !shared_service_names.is_empty();
@@ -579,8 +577,7 @@ pub fn is_process_hook_candidate(finding: &Finding, process_name: &str) -> bool 
     // Advapi32 registry exports commonly forward to KernelBase; KernelBase
     // wrappers dispatch to lower-level Windows exports.
     if (source == "advapi32.dll" && target == "kernelbase.dll")
-        || (source == "kernelbase.dll"
-            && matches!(target.as_str(), "kernel32.dll" | "ntdll.dll"))
+        || (source == "kernelbase.dll" && matches!(target.as_str(), "kernel32.dll" | "ntdll.dll"))
     {
         return false;
     }
@@ -837,7 +834,9 @@ mod tests {
             ..Default::default()
         };
         for api in SYSMAIN_APIS {
-            report.api_entrypoints_checked_names.insert((*api).to_string());
+            report
+                .api_entrypoints_checked_names
+                .insert((*api).to_string());
         }
         report.findings.push(Finding {
             severity: "REDIRECT",
@@ -852,7 +851,10 @@ mod tests {
         });
         let scans = HashMap::from([(process.pid, report)]);
         let results = assess(&[process.clone()], &services, &scans, true);
-        let sysmain = results.iter().find(|result| result.name == "SYSMAIN").unwrap();
+        let sysmain = results
+            .iter()
+            .find(|result| result.name == "SYSMAIN")
+            .unwrap();
 
         assert_eq!(sysmain.status, ArtifactStatus::Unknown);
         assert!(sysmain.detail.contains("shared service host"));

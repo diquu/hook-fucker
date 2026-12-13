@@ -133,8 +133,7 @@ fn run(verbose: bool) -> Result<()> {
         artifacts::assess(&processes, &service_list, &scans, service_error.is_none());
 
     let mut hook_module_paths = BTreeMap::<String, BTreeSet<String>>::new();
-    let mut process_hook_candidates =
-        BTreeMap::<String, (BTreeSet<String>, BTreeSet<u32>)>::new();
+    let mut process_hook_candidates = BTreeMap::<String, (BTreeSet<String>, BTreeSet<u32>)>::new();
     for (pid, report) in &scans {
         let Some(process_info) = processes.iter().find(|process| process.pid == *pid) else {
             continue;
@@ -195,7 +194,11 @@ fn run(verbose: bool) -> Result<()> {
         println!("  No attributable third-party process redirects found.");
     } else {
         for (target, (apis, pids)) in &process_hook_candidates {
-            let pid_list = pids.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
+            let pid_list = pids
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
             println!(
                 "  {}  [{}]  PID(s): {}",
                 target,
@@ -225,7 +228,9 @@ fn run(verbose: bool) -> Result<()> {
             Err(error) => println!("      String inspection unavailable: {error}"),
         }
     }
-    println!("  Static strings are clues only; they do not prove which arguments a redirect filters.");
+    println!(
+        "  Static strings are clues only; they do not prove which arguments a redirect filters."
+    );
     println!();
 
     console::print_section("KERNEL DRIVER / FILTER INVENTORY");
@@ -396,7 +401,9 @@ fn run(verbose: bool) -> Result<()> {
         println!(
             "VERDICT: ARTIFACT-SCOPE INTERCEPTION EVIDENCE — {hooked_artifacts} scope(s) are HOOKED."
         );
-        println!("Interception does not prove malicious intent or that a specific file was hidden.");
+        println!(
+            "Interception does not prove malicious intent or that a specific file was hidden."
+        );
         if unknown_artifacts > 0 || incomplete > 0 {
             println!(
                 "{unknown_artifacts} artifact scope(s) remain UNKNOWN; incomplete coverage can hide additional findings."
