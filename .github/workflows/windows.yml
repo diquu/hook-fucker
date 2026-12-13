@@ -1,5 +1,5 @@
 name: Windows Static and Dynamic CI
-run-name: HOOK FUCKER validation
+run-name: HOOK FUCKER validation - IAT coverage
 
 on:
   push:
