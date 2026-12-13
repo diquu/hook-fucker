@@ -52,6 +52,7 @@ fn main() -> Result<()> {
                 for item in report.findings {
                     findings += 1;
                     println!("  [{}] {} @ 0x{:016X}", item.severity, item.description, item.address);
+                    if let Some(target) = item.target { println!("      -> destination 0x{:016X}", target); }
                 }
                 if report.regions_scanned > 0 {
                     println!("  [i] Executable regions inspected: {}", report.regions_scanned);
