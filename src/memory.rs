@@ -80,8 +80,7 @@ fn module_for_address(address: u64, modules: &[iat::LoadedModule]) -> Option<Str
     let address = usize::try_from(address).ok()?;
     modules.iter().find_map(|module| {
         let end = module.base.checked_add(module.size)?;
-        (module.size > 0 && address >= module.base && address < end)
-            .then(|| module.name.clone())
+        (module.size > 0 && address >= module.base && address < end).then(|| module.name.clone())
     })
 }
 
@@ -227,8 +226,14 @@ mod tests {
             size: 0x200,
         }];
 
-        assert_eq!(module_for_address(0x1000, &modules), Some("sample.dll".to_string()));
-        assert_eq!(module_for_address(0x11FF, &modules), Some("sample.dll".to_string()));
+        assert_eq!(
+            module_for_address(0x1000, &modules),
+            Some("sample.dll".to_string())
+        );
+        assert_eq!(
+            module_for_address(0x11FF, &modules),
+            Some("sample.dll".to_string())
+        );
         assert_eq!(module_for_address(0x1200, &modules), None);
         assert_eq!(module_for_address(0x0FFF, &modules), None);
     }
