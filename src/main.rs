@@ -23,6 +23,8 @@ fn main() -> Result<()> {
 
     let mut inspected = 0usize;
     let mut inaccessible = 0usize;
+    let mut unsupported_architecture = 0usize;
+    let mut architecture_check_failed = 0usize;
     let mut failed = 0usize;
     let mut regions = 0usize;
     let mut truncated_regions = 0usize;
@@ -48,6 +50,10 @@ fn main() -> Result<()> {
             Ok(report) => {
                 if report.inaccessible {
                     inaccessible += 1;
+                } else if report.unsupported_bitness {
+                    unsupported_architecture += 1;
+                } else if report.architecture_check_failed {
+                    architecture_check_failed += 1;
                 } else {
                     inspected += 1;
                 }
@@ -84,6 +90,8 @@ fn main() -> Result<()> {
 
     for (process_info, report) in reports {
         if report.inaccessible
+            || report.unsupported_bitness
+            || report.architecture_check_failed
             || !report.findings.is_empty()
             || (report.iat_checked && !report.iat_complete)
         {
@@ -95,6 +103,12 @@ fn main() -> Result<()> {
 
         if report.inaccessible {
             println!("  [UNAVAILABLE] Process memory could not be opened.");
+        }
+        if report.unsupported_bitness {
+            println!("  [UNSUPPORTED] WOW64 process skipped; x86 memory decoding is not implemented.");
+        }
+        if report.architecture_check_failed {
+            println!("  [INCOMPLETE] Process architecture could not be determined.");
         }
         if report.iat_checked && !report.iat_complete {
             println!(
@@ -142,6 +156,8 @@ fn main() -> Result<()> {
     println!("Processes discovered:       {total}");
     println!("Processes inspected:        {inspected}");
     println!("Processes inaccessible:     {inaccessible}");
+    println!("Unsupported WOW64 processes: {unsupported_architecture}");
+    println!("Architecture check failures: {architecture_check_failed}");
     println!("Processes with errors:       {failed}");
     println!("Executable regions visited:  {regions}");
     println!("Regions sampled partially:   {truncated_regions}");
