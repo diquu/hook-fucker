@@ -445,7 +445,9 @@ fn inspect_module(
         }
 
         if !thunk_terminated {
-            return Err("Configured API import lookup table did not terminate within its safety limit.");
+            return Err(
+                "Configured API import lookup table did not terminate within its safety limit.",
+            );
         }
     }
 
