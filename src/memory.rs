@@ -323,12 +323,12 @@ mod tests {
         }];
 
         assert_eq!(
-            module_for_address(0x1000, &modules),
-            Some("sample.dll".to_string())
+            module_for_address(0x1000, &modules).map(|module| module.name.as_str()),
+            Some("sample.dll")
         );
         assert_eq!(
-            module_for_address(0x11FF, &modules),
-            Some("sample.dll".to_string())
+            module_for_address(0x11FF, &modules).map(|module| module.name.as_str()),
+            Some("sample.dll")
         );
         assert_eq!(module_for_address(0x1200, &modules), None);
         assert_eq!(module_for_address(0x0FFF, &modules), None);
