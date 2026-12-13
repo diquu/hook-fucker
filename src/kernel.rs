@@ -304,6 +304,23 @@ pub fn enumerate_loaded_drivers() -> LoadedDriverInventory {
     inventory
 }
 
+pub fn driver_for_filter<'a>(
+    filter_name: &str,
+    drivers: &'a [LoadedDriver],
+) -> Option<&'a LoadedDriver> {
+    drivers.iter().find(|driver| {
+        let filename = driver
+            .path
+            .rsplit(['\\\\', '/'])
+            .next()
+            .unwrap_or(&driver.path);
+        filename
+            .strip_suffix(".sys")
+            .unwrap_or(filename)
+            .eq_ignore_ascii_case(filter_name)
+    })
+}
+
 fn read_u16(data: &[u8], offset: usize) -> Option<u16> {
     let end = offset.checked_add(2)?;
     Some(u16::from_le_bytes(data.get(offset..end)?.try_into().ok()?))
@@ -473,6 +490,20 @@ mod tests {
         let length = bytes.len();
         data[offset..offset + length].copy_from_slice(&bytes);
         length
+    }
+
+    #[test]
+    fn maps_filter_name_to_loaded_driver_image() {
+        let drivers = vec![LoadedDriver {
+            path: "\\\\SystemRoot\\\\System32\\\\drivers\\\\WdFilter.sys".to_string(),
+            base: 0x1000,
+        }];
+
+        assert_eq!(
+            driver_for_filter("wdfilter", &drivers).map(|driver| driver.path.as_str()),
+            Some("\\\\SystemRoot\\\\System32\\\\drivers\\\\WdFilter.sys")
+        );
+        assert!(driver_for_filter("OtherFilter", &drivers).is_none());
     }
 
     #[test]
