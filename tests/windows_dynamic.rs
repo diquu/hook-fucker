@@ -23,7 +23,16 @@ fn current_process_can_be_inspected_read_only() {
     let report = memory::scan_process(&current)
         .expect("the scanner should complete a read-only self-process inspection");
 
-    assert!(!report.inaccessible, "the current process should be readable");
-    assert!(report.regions_scanned > 0, "at least one executable region should be visited");
-    assert!(report.bytes_read > 0, "the scanner should read process memory");
+    assert!(
+        !report.inaccessible,
+        "the current process should be readable"
+    );
+    assert!(
+        report.regions_scanned > 0,
+        "at least one executable region should be visited"
+    );
+    assert!(
+        report.bytes_read > 0,
+        "the scanner should read process memory"
+    );
 }
