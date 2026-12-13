@@ -1,5 +1,5 @@
 name: Windows Static and Dynamic CI
-run-name: HOOK FUCKER validation - IAT coverage - completeness tests - module attribution - attribution formatting - WOW64 checks - architecture formatting - API entrypoints
+run-name: HOOK FUCKER Windows CI
 
 on:
   push:
@@ -27,7 +27,14 @@ jobs:
         run: cargo build --release
       - name: Unit tests
         run: cargo test --lib -- --test-threads=1
-      - name: Dynamic process self-inspection
+      - name: Dynamic process integration suite (50 cases)
         run: cargo test --test windows_dynamic -- --test-threads=1
+      - name: Upload Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: hook-fucker-windows-x64
+          path: target/release/hook-fucker.exe
+          if-no-files-found: error
+          retention-days: 30
       - name: Clippy
         run: cargo clippy --all-targets --all-features -- -D warnings
