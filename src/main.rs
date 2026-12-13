@@ -109,10 +109,7 @@ fn run() -> Result<()> {
             || !report.findings.is_empty()
             || (report.iat_checked && !report.iat_complete)
         {
-            println!(
-                "\nPROCESS  {}  (PID {})",
-                process_info.name, process_info.pid
-            );
+            console::print_process_header(&process_info.name, process_info.pid);
         }
 
         if report.inaccessible {
@@ -168,7 +165,7 @@ fn run() -> Result<()> {
         );
     }
 
-    println!("\nSCAN SUMMARY");
+    console::print_section("SCAN SUMMARY");
     println!("Processes discovered:       {total}");
     println!("Processes inspected:        {inspected}");
     println!("Processes inaccessible:     {inaccessible}");
