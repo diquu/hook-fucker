@@ -723,7 +723,7 @@ mod tests {
             target_module_path: Some("C:\\\\Windows\\\\System32\\\\KernelBase.dll".to_string()),
         };
 
-        assert!(!is_interception_evidence(&finding));
+        assert!(!is_process_hook_candidate(&finding, "test.exe"));
     }
 
     #[test]
@@ -740,7 +740,7 @@ mod tests {
             target_module_path: Some("C:\\\\Windows\\\\System32\\\\KernelBase.dll".to_string()),
         };
 
-        assert!(is_interception_evidence(&finding));
+        assert!(is_process_hook_candidate(&finding, "test.exe"));
     }
 
     #[test]
@@ -757,7 +757,7 @@ mod tests {
             target_module_path: Some("C:\\\\sample-hook.dll".to_string()),
         };
 
-        assert!(is_interception_evidence(&finding));
+        assert!(is_process_hook_candidate(&finding, "test.exe"));
     }
 
     #[test]
