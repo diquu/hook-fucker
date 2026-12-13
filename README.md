@@ -21,7 +21,9 @@ DPS:         CLEAN / HOOKED / UNKNOWN
 DIAGTRACK:   CLEAN / HOOKED / UNKNOWN
 ```
 
-The scan retains stopped services in the service inventory and maps SysMain, SRUM, DPS, and DiagTrack to their active service host processes when running; UserAssist to Explorer; and Amcache to the InventorySvc/AeLookupSvc hosts and the Compatibility Appraiser process when present. BAM and USN Journal are kernel-owned scopes: arbitrary redirects in unrelated user-mode processes are not attributed to them, so they remain UNKNOWN until their relevant kernel callback, dispatch, or filesystem-filter code can be inspected. Shared svchost processes are identified in the scope label; a process-level redirect in a shared host is not attributed to one service.
+The scan retains stopped services in the service inventory. It maps SysMain, SRUM, DPS, and DiagTrack to their active service host processes when running; UserAssist to Explorer; and Amcache to the InventorySvc/AeLookupSvc hosts and the Compatibility Appraiser process when present. A registered but stopped service is shown as inactive, and its detail explains that no live service process was available for memory inspection. A service missing from the inventory is described as unavailable in that snapshot; this alone does not establish whether it is disabled, uninstalled, or otherwise absent. If a service is running but its host process cannot be mapped or fully inspected, the result remains UNKNOWN.
+
+BAM and USN Journal are kernel-owned scopes: arbitrary redirects in unrelated user-mode processes are not attributed to them, so they remain UNKNOWN until their relevant kernel callback, dispatch, or filesystem-filter code can be inspected. Shared svchost processes are identified in the scope label; a process-level redirect in a shared host is not attributed to one service.
 
 Amcache is an application-inventory/presence artifact; an entry is not proof that a program executed. Its data can be created by the compatibility-appraisal task and by the shim engine during process launch. The scanner maps those known user-mode sources but does not parse or verify the Amcache hive itself.
 
@@ -37,15 +39,19 @@ A finding is attributed to the process, exporting DLL, API name, and destination
 
 - **HOOKED** — an attributable configured API redirection was found in the mapped process scope. This does not prove that the redirect filters a particular filename.
 - **CLEAN** — the mapped user-mode process/API scope was inspected and no configured redirect candidate was found.
-- **UNKNOWN** — the target was unavailable, coverage was incomplete, a redirect was found in a shared service host and could not be tied to one service, or kernel visibility is required.
+- **UNKNOWN** — the target was unavailable, coverage was incomplete, a target service was stopped or could not be mapped to an inspected process, a redirect was found in a shared service host and could not be tied to one service, or kernel visibility is required.
 
 The scanner inventories kernel-driver services and Filter Manager filters, including filter type, altitude, and instance count where available. This is inventory, not code-integrity verification: BAM and USN Journal remain UNKNOWN unless their relevant kernel callback/dispatch surfaces can actually be inspected. This version does not inspect kernel driver code, registered callback pointers, or filesystem minifilter callback routines. The same limitation applies to kernel SSDT/inline hooks and direct syscalls. WOW64 processes are not decoded by this x64 build. Protected or inaccessible processes remain unknown rather than clean.
+
+## Report layout
+
+The default report presents individual **ARTIFACT CHECKS**, followed by one **OVERALL VERDICT** with the HOOKED/CLEAN/UNKNOWN totals. When present, process-level redirect candidates and static module string clues are shown in their own sections. The **KERNEL INVENTORY** is grouped into driver services, loaded driver images, and Filter Manager details. Per-process scan counters are omitted.
+
+Use `hook-fucker.exe --verbose` to print running driver-service details, all resolved loaded-driver image paths, inactive filters, and full filter image paths. Use `hook-fucker.exe --help` to list the available options.
 
 ## Important interpretation
 
 A process-level redirect candidate is reported separately and is not automatically an artifact hook. App-local redirects into the process executable are excluded from the artifact verdict; known Windows forwarding paths are also filtered. A service being stopped does not mean its artifact is clean. A loaded module or an API redirection is not automatically malicious. Legitimate security, compatibility, sandboxing, accessibility, and instrumentation software can install hooks. Review the target module, its path, signature, process owner, and API affected before drawing a conclusion.
-
-The default report presents a compact artifact summary, a single overall verdict, and grouped kernel inventory tables. It omits per-process scan counters. Use `hook-fucker.exe --verbose` to print running driver-service details, all resolved loaded-driver image paths, inactive filters, and full filter image paths; `--help` lists the available options.
 
 This is a focused user-mode hook inspection tool, not a complete malware scanner or a complete forensic integrity verifier.
 
