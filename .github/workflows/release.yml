@@ -1,0 +1,61 @@
+name: Windows Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Formatting
+        run: cargo fmt --all -- --check
+      - name: Static analysis
+        run: cargo check --all-targets
+      - name: Unit tests
+        run: cargo test --lib -- --test-threads=1
+      - name: Dynamic Windows integration suite (50 cases)
+        run: cargo test --test windows_dynamic -- --test-threads=1
+      - name: Release build
+        run: cargo build --release
+      - name: Package executable
+        run: |
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          Copy-Item target/release/hook-fucker.exe release/hook-fucker.exe
+          Get-FileHash release/hook-fucker.exe -Algorithm SHA256 | Format-List | Out-File release/SHA256.txt
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/hook-fucker.exe
+            release/SHA256.txt
+          generate_release_notes: false
+          body: |
+            ## Changelog
+
+            [+] Added
+            - 50 Windows dynamic integration checks covering live process enumeration, read-only process inspection, architecture checks, executable memory sampling, IAT coverage, module inventory, API entrypoint reads, finding integrity, and report counter consistency.
+            - Windows x64 executable build attached as hook-fucker.exe.
+            - SHA-256 checksum file for release integrity.
+            - Author credit under the startup ASCII art: made by diquu -- made with <3.
+
+            [/] Improved
+            - Expanded Windows CI to run the 50-case dynamic suite, unit tests, static analysis, release build, formatting, and Clippy.
+            - Release workflow validates formatting, compilation, unit tests, and dynamic Windows integration tests before publishing.
+            - Dynamic integration tests share a cached live-process scan report to avoid repeating expensive full memory walks for every assertion.
+
+            [-] Removed
+            - Implementation roadmap and extra documentation files; README.md is retained as the sole documentation file.
+            - Command-line argument parsing and report export files remain absent by design.
+
+            ## Notes
+            - Read-only inspection only.
+            - The current scanner is x64-focused and explicitly skips WOW64 processes.
+            - Detection results are heuristic review findings, not a definitive malware verdict.
