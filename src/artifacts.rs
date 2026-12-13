@@ -547,6 +547,8 @@ fn assess_one(
                 )
             {
                 "Windows service inventory is unavailable.".to_string()
+            } else if let Some(service_state) = registered_service_state(profile, services) {
+                service_state
             } else if !target_known {
                 "The mapped service or process is not available in this snapshot.".to_string()
             } else {
@@ -598,6 +600,42 @@ fn is_interception_evidence(finding: &Finding, process_name: &str) -> bool {
     is_process_hook_candidate(finding, process_name)
 }
 
+fn registered_service_state(profile: &Profile, services: &[ServiceInfo]) -> Option<String> {
+    let names = match profile.target {
+        Target::Service(names) | Target::ServiceOrProcess(names, _) => names,
+        _ => return None,
+    };
+
+    let registered: Vec<_> = services
+        .iter()
+        .filter(|service| names.iter().any(|name| service.name.eq_ignore_ascii_case(name)))
+        .collect();
+
+    if registered.is_empty() {
+        return None;
+    }
+
+    let stopped: Vec<_> = registered
+        .iter()
+        .filter(|service| service.state != "RUNNING" || service.pid == 0)
+        .map(|service| format!("{} [{}]", service.name, service.state))
+        .collect();
+
+    if !stopped.is_empty() && stopped.len() == registered.len() {
+        Some(format!(
+            "Registered service(s) are not running in this snapshot: {}. No live service process was available for memory inspection.",
+            stopped.join(", ")
+        ))
+    } else if registered.iter().any(|service| service.state == "RUNNING" && service.pid != 0) {
+        Some(
+            "A target service is running, but its host process could not be mapped or fully inspected."
+                .to_string(),
+        )
+    } else {
+        None
+    }
+}
+
 fn other_services_on_host(
     pid: u32,
     services: &[ServiceInfo],
@@ -645,6 +683,33 @@ mod tests {
                 "DIAGTRACK",
             ]
         );
+    }
+
+    #[test]
+    fn stopped_target_service_is_reported_as_registered_but_not_live() {
+        let services = vec![ServiceInfo {
+            name: "SruSvc".to_string(),
+            display_name: "System Resource Usage Monitor".to_string(),
+            pid: 0,
+            state: "STOPPED",
+        }];
+        let results = assess(&[], &services, &HashMap::new(), true);
+        let srum = results.iter().find(|result| result.name == "SRUM").unwrap();
+
+        assert_eq!(srum.status, ArtifactStatus::Unknown);
+        assert!(srum.target_summary.contains("SruSvc [STOPPED; inactive]"));
+        assert!(srum.detail.contains("Registered service(s) are not running"));
+        assert!(srum.detail.contains("No live service process"));
+    }
+
+    #[test]
+    fn absent_service_is_not_misreported_as_stopped() {
+        let results = assess(&[], &[], &HashMap::new(), true);
+        let srum = results.iter().find(|result| result.name == "SRUM").unwrap();
+
+        assert_eq!(srum.status, ArtifactStatus::Unknown);
+        assert!(srum.detail.contains("not available in this snapshot"));
+        assert!(!srum.detail.contains("are not running"));
     }
 
     #[test]
