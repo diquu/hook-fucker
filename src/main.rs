@@ -35,6 +35,7 @@ fn main() -> Result<()> {
     let mut iat_modules_seen = 0usize;
     let mut iat_modules_parsed = 0usize;
     let mut iat_modules_unparsed = 0usize;
+    let mut iat_import_tables_incomplete = 0usize;
     let mut iat_apis_resolved = 0usize;
     let mut findings_total = 0usize;
     let mut reports = Vec::new();
@@ -61,6 +62,7 @@ fn main() -> Result<()> {
                     iat_modules_seen += report.iat_modules_seen;
                     iat_modules_parsed += report.iat_modules_parsed;
                     iat_modules_unparsed += report.iat_modules_unparsed;
+                    iat_import_tables_incomplete += report.iat_modules_import_incomplete;
                     iat_apis_resolved += report.iat_apis_resolved;
                     if !report.iat_complete {
                         iat_incomplete_processes += 1;
@@ -100,8 +102,11 @@ fn main() -> Result<()> {
                 report.iat_issue.unwrap_or("IAT coverage is incomplete.")
             );
             println!(
-                "      Modules parsed: {}/{}; configured APIs resolved: {}/6",
-                report.iat_modules_parsed, report.iat_modules_seen, report.iat_apis_resolved
+                "      Modules parsed: {}/{}; import tables incomplete: {}; configured APIs resolved: {}/6",
+                report.iat_modules_parsed,
+                report.iat_modules_seen,
+                report.iat_modules_import_incomplete,
+                report.iat_apis_resolved
             );
         }
 
@@ -140,6 +145,7 @@ fn main() -> Result<()> {
     println!("IAT checks incomplete:       {iat_incomplete_processes}");
     println!("IAT modules parsed:           {iat_modules_parsed}/{iat_modules_seen}");
     println!("IAT modules not parsed:       {iat_modules_unparsed}");
+    println!("IAT import tables incomplete: {iat_import_tables_incomplete}");
     println!("IAT API exports resolved:     {iat_apis_resolved}");
     println!("IAT redirections:             {iat_redirections}");
     println!("Findings:                     {findings_total}");
