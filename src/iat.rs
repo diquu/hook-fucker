@@ -13,6 +13,7 @@ const MAX_IMPORTS: usize = 65_536;
 const MAX_NAMES: usize = 65_536;
 const MAX_REMOTE_STRING: usize = 260;
 const MAX_IMAGE_SIZE: usize = 1024 * 1024 * 1024;
+const CONFIGURED_API_COUNT: usize = 6;
 
 #[derive(Debug)]
 pub struct IatFinding {
@@ -35,7 +36,13 @@ pub struct IatScanReport {
 
 impl IatScanReport {
     pub fn is_complete(&self) -> bool {
-        self.issue.is_none()
+        self.snapshot_available
+            && self.modules_seen > 0
+            && self.modules_unparsed == 0
+            && self.modules_import_incomplete == 0
+            && self.ntdll_available
+            && self.apis_resolved == CONFIGURED_API_COUNT
+            && self.issue.is_none()
     }
 }
 
