@@ -206,7 +206,15 @@ pub fn assess(
 ) -> Vec<ArtifactAssessment> {
     PROFILES
         .iter()
-        .map(|profile| assess_one(profile, processes, services, scans, service_inventory_available))
+        .map(|profile| {
+            assess_one(
+                profile,
+                processes,
+                services,
+                scans,
+                service_inventory_available,
+            )
+        })
         .collect()
 }
 
@@ -224,7 +232,9 @@ fn assess_one(
                 false
             } else {
                 for service in services.iter().filter(|service| {
-                    names.iter().any(|name| service.name.eq_ignore_ascii_case(name))
+                    names
+                        .iter()
+                        .any(|name| service.name.eq_ignore_ascii_case(name))
                         && service.state == "RUNNING"
                 }) {
                     if let Some(process) = processes.iter().find(|p| p.pid == service.pid) {
@@ -238,7 +248,9 @@ fn assess_one(
         }
         Target::Process(names) => {
             for process in processes.iter().filter(|process| {
-                names.iter().any(|name| process.name.eq_ignore_ascii_case(name))
+                names
+                    .iter()
+                    .any(|name| process.name.eq_ignore_ascii_case(name))
             }) {
                 target_processes.push(process);
             }
@@ -310,7 +322,10 @@ fn assess_one(
             }
         }
         ArtifactStatus::Clean => {
-            format!("No configured user-mode hook indicators in {} inspected process(es).", target_processes.len())
+            format!(
+                "No configured user-mode hook indicators in {} inspected process(es).",
+                target_processes.len()
+            )
         }
         ArtifactStatus::Unknown => {
             let reason = if profile.kernel_visibility_required {
@@ -348,7 +363,11 @@ fn is_interception_evidence(finding: &Finding) -> bool {
     matches!(finding.severity, "REDIRECT" | "IAT")
 }
 
-pub fn api_groups() -> (&'static [&'static str], &'static [&'static str], &'static [&'static str]) {
+pub fn api_groups() -> (
+    &'static [&'static str],
+    &'static [&'static str],
+    &'static [&'static str],
+) {
     (FILE_APIS, REGISTRY_APIS, ETW_APIS)
 }
 
@@ -376,7 +395,10 @@ mod tests {
 
     #[test]
     fn bam_and_usn_are_never_declared_clean_without_kernel_visibility() {
-        for profile in PROFILES.iter().filter(|profile| profile.kernel_visibility_required) {
+        for profile in PROFILES
+            .iter()
+            .filter(|profile| profile.kernel_visibility_required)
+        {
             assert!(profile.kernel_visibility_required);
         }
     }
@@ -392,7 +414,9 @@ mod tests {
             ..Default::default()
         };
         for api in PROFILES.iter().flat_map(|profile| profile.apis.iter()) {
-            report.api_entrypoints_checked_names.insert((*api).to_string());
+            report
+                .api_entrypoints_checked_names
+                .insert((*api).to_string());
         }
         let scans = HashMap::from([(process.pid, report)]);
         let results = assess(&[process], &[], &scans, true);
