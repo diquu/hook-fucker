@@ -194,6 +194,9 @@ fn run() -> Result<()> {
         "Coverage: {} NTDLL APIs plus direct KernelBase/Advapi32 wrappers; named IAT imports are compared across configured NTDLL, KernelBase, and Advapi32 exports. API-set aliases are not fully resolved. Kernel drivers, callbacks, minifilters, and direct syscalls are not inspected.",
         hook_fucker::iat::CONFIGURED_API_COUNT
     );
+    println!(
+        "Path attribution: API and destination DLL are identified; live filename/path arguments are not traced."
+    );
     println!("Elapsed: {:.2?}", started.elapsed());
 
     Ok(())
