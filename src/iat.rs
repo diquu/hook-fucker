@@ -537,7 +537,7 @@ pub fn scan_process(handle: HANDLE, pid: u32) -> IatScanReport {
         report.issue = Some("One or more loaded modules could not be parsed.");
     } else if report.modules_import_incomplete > 0 {
         report.issue = Some("One or more module import tables could not be fully inspected.");
-
+    }
 
     report
 }
