@@ -252,7 +252,7 @@ fn run() -> Result<()> {
     }
 
     println!(
-        "Coverage: {} configured NTDLL exports plus direct KernelBase/Advapi32 wrappers; IAT comparison is limited to NTDLL imports. Kernel drivers, callbacks, minifilters, and direct syscalls are not inspected.",
+        "Coverage: {} configured NTDLL exports plus direct KernelBase/Advapi32 wrappers; IAT comparison covers configured NTDLL, KernelBase, and Advapi32 imports; API-set aliases are not fully resolved. Kernel drivers, callbacks, minifilters, and direct syscalls are not inspected.",
         hook_fucker::iat::CONFIGURED_API_COUNT
     );
     println!("Elapsed: {:.2?}", started.elapsed());
