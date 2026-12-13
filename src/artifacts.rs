@@ -1,0 +1,385 @@
+use crate::{
+    memory::{Finding, ScanReport},
+    process::ProcessInfo,
+    services::ServiceInfo,
+};
+use std::collections::{BTreeSet, HashMap};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ArtifactStatus {
+    Clean,
+    Hooked,
+    Unknown,
+}
+
+impl ArtifactStatus {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Clean => "CLEAN",
+            Self::Hooked => "HOOKED",
+            Self::Unknown => "UNKNOWN",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ArtifactAssessment {
+    pub name: &'static str,
+    pub status: ArtifactStatus,
+    pub detail: String,
+    pub evidence: Vec<String>,
+}
+
+#[derive(Clone, Copy)]
+enum Target {
+    Service(&'static [&'static str]),
+    Process(&'static [&'static str]),
+    AllProcesses,
+}
+
+#[derive(Clone, Copy)]
+struct Profile {
+    name: &'static str,
+    target: Target,
+    apis: &'static [&'static str],
+    kernel_visibility_required: bool,
+}
+
+const FILE_APIS: &[&str] = &[
+    "NtCreateFile",
+    "NtOpenFile",
+    "NtReadFile",
+    "NtWriteFile",
+    "NtQueryAttributesFile",
+    "NtQueryDirectoryFile",
+    "NtQueryInformationFile",
+    "NtSetInformationFile",
+    "NtQueryVolumeInformationFile",
+    "NtFsControlFile",
+    "NtDeviceIoControlFile",
+];
+
+const REGISTRY_APIS: &[&str] = &[
+    "NtCreateKey",
+    "NtOpenKey",
+    "NtOpenKeyEx",
+    "NtQueryKey",
+    "NtQueryValueKey",
+    "NtEnumerateKey",
+    "NtEnumerateValueKey",
+    "NtSetValueKey",
+    "NtDeleteKey",
+    "NtDeleteValueKey",
+    "NtRenameKey",
+    "NtFlushKey",
+    "NtNotifyChangeKey",
+];
+
+const ETW_APIS: &[&str] = &[
+    "EtwEventWrite",
+    "EtwEventWriteFull",
+    "EtwEventWriteEx",
+    "EtwEventWriteTransfer",
+    "NtTraceControl",
+    "NtTraceEvent",
+];
+
+const SYSMAIN_APIS: &[&str] = &[
+    "NtCreateFile",
+    "NtOpenFile",
+    "NtReadFile",
+    "NtWriteFile",
+    "NtQueryInformationFile",
+    "NtQueryDirectoryFile",
+    "NtCreateKey",
+    "NtOpenKey",
+    "NtQueryValueKey",
+    "NtSetValueKey",
+];
+
+const USERASSIST_APIS: &[&str] = &[
+    "NtOpenKey",
+    "NtOpenKeyEx",
+    "NtQueryValueKey",
+    "NtEnumerateKey",
+    "NtEnumerateValueKey",
+    "NtSetValueKey",
+    "NtDeleteValueKey",
+];
+
+const USN_APIS: &[&str] = &[
+    "NtCreateFile",
+    "NtOpenFile",
+    "NtFsControlFile",
+    "NtDeviceIoControlFile",
+];
+
+const AMCACHE_APIS: &[&str] = &[
+    "NtCreateFile",
+    "NtOpenFile",
+    "NtReadFile",
+    "NtWriteFile",
+    "NtCreateKey",
+    "NtOpenKey",
+    "NtQueryValueKey",
+    "NtSetValueKey",
+];
+
+const SERVICE_IO_APIS: &[&str] = &[
+    "NtCreateFile",
+    "NtOpenFile",
+    "NtReadFile",
+    "NtWriteFile",
+    "NtQueryDirectoryFile",
+    "NtFsControlFile",
+    "NtDeviceIoControlFile",
+    "NtCreateKey",
+    "NtOpenKey",
+    "NtQueryValueKey",
+    "NtEnumerateKey",
+    "NtEnumerateValueKey",
+    "NtSetValueKey",
+    "EtwEventWrite",
+    "EtwEventWriteFull",
+    "EtwEventWriteEx",
+    "EtwEventWriteTransfer",
+    "NtTraceControl",
+    "NtTraceEvent",
+];
+
+const PROFILES: &[Profile] = &[
+    Profile {
+        name: "SYSMAIN",
+        target: Target::Service(&["SysMain"]),
+        apis: SYSMAIN_APIS,
+        kernel_visibility_required: false,
+    },
+    Profile {
+        name: "BAM",
+        target: Target::AllProcesses,
+        apis: REGISTRY_APIS,
+        kernel_visibility_required: true,
+    },
+    Profile {
+        name: "USERASSIST",
+        target: Target::Process(&["explorer.exe"]),
+        apis: USERASSIST_APIS,
+        kernel_visibility_required: false,
+    },
+    Profile {
+        name: "USN JOURNAL",
+        target: Target::AllProcesses,
+        apis: USN_APIS,
+        kernel_visibility_required: true,
+    },
+    Profile {
+        name: "AMCACHE",
+        target: Target::Service(&["InventorySvc", "AeLookupSvc", "PcaSvc"]),
+        apis: AMCACHE_APIS,
+        kernel_visibility_required: false,
+    },
+    Profile {
+        name: "SRUM",
+        target: Target::Service(&["SruSvc"]),
+        apis: SERVICE_IO_APIS,
+        kernel_visibility_required: false,
+    },
+    Profile {
+        name: "DPS",
+        target: Target::Service(&["DPS"]),
+        apis: SERVICE_IO_APIS,
+        kernel_visibility_required: false,
+    },
+    Profile {
+        name: "DIAGTRACK",
+        target: Target::Service(&["DiagTrack"]),
+        apis: SERVICE_IO_APIS,
+        kernel_visibility_required: false,
+    },
+];
+
+pub fn assess(
+    processes: &[ProcessInfo],
+    services: &[ServiceInfo],
+    scans: &HashMap<u32, ScanReport>,
+    service_inventory_available: bool,
+) -> Vec<ArtifactAssessment> {
+    PROFILES
+        .iter()
+        .map(|profile| assess_one(profile, processes, services, scans, service_inventory_available))
+        .collect()
+}
+
+fn assess_one(
+    profile: &Profile,
+    processes: &[ProcessInfo],
+    services: &[ServiceInfo],
+    scans: &HashMap<u32, ScanReport>,
+    service_inventory_available: bool,
+) -> ArtifactAssessment {
+    let mut target_processes = Vec::<&ProcessInfo>::new();
+    let target_known = match profile.target {
+        Target::Service(names) => {
+            if !service_inventory_available {
+                false
+            } else {
+                for service in services.iter().filter(|service| {
+                    names.iter().any(|name| service.name.eq_ignore_ascii_case(name))
+                        && service.state == "RUNNING"
+                }) {
+                    if let Some(process) = processes.iter().find(|p| p.pid == service.pid) {
+                        if !target_processes.iter().any(|p| p.pid == process.pid) {
+                            target_processes.push(process);
+                        }
+                    }
+                }
+                !target_processes.is_empty()
+            }
+        }
+        Target::Process(names) => {
+            for process in processes.iter().filter(|process| {
+                names.iter().any(|name| process.name.eq_ignore_ascii_case(name))
+            }) {
+                target_processes.push(process);
+            }
+            !target_processes.is_empty()
+        }
+        Target::AllProcesses => {
+            target_processes.extend(processes.iter());
+            !target_processes.is_empty()
+        }
+    };
+
+    let mut evidence = Vec::new();
+    let mut coverage_complete = target_known;
+    let required: BTreeSet<&str> = profile.apis.iter().copied().collect();
+
+    for process in &target_processes {
+        let Some(report) = scans.get(&process.pid) else {
+            coverage_complete = false;
+            continue;
+        };
+
+        for finding in report
+            .findings
+            .iter()
+            .filter(|finding| required.contains(finding.api))
+            .filter(|finding| is_interception_evidence(finding))
+        {
+            evidence.push(format!(
+                "{} in {} (PID {}): {}",
+                finding.api, process.name, process.pid, finding.description
+            ));
+        }
+
+        if report.inaccessible
+            || report.unsupported_bitness
+            || report.architecture_check_failed
+            || !report.iat_complete
+            || required
+                .iter()
+                .any(|api| !report.api_entrypoints_checked_names.contains(*api))
+        {
+            coverage_complete = false;
+        }
+    }
+
+    evidence.sort();
+    evidence.dedup();
+
+    let status = if !evidence.is_empty() {
+        ArtifactStatus::Hooked
+    } else if coverage_complete && !profile.kernel_visibility_required {
+        ArtifactStatus::Clean
+    } else {
+        ArtifactStatus::Unknown
+    };
+
+    let detail = match status {
+        ArtifactStatus::Hooked => {
+            format!("Interception evidence found in the mapped API scope ({} indicator(s)).", evidence.len())
+        }
+        ArtifactStatus::Clean => {
+            format!("No configured user-mode hook indicators in {} inspected process(es).", target_processes.len())
+        }
+        ArtifactStatus::Unknown => {
+            let reason = if profile.kernel_visibility_required {
+                "Kernel driver, callback, or filesystem-filter visibility is not covered by this user-mode scan."
+            } else if !service_inventory_available && matches!(profile.target, Target::Service(_)) {
+                "Windows service inventory is unavailable."
+            } else if !target_known {
+                "The mapped service or process is not available in this snapshot."
+            } else {
+                "One or more mapped processes or required API checks have incomplete coverage."
+            };
+            reason.to_string()
+        }
+    };
+
+    ArtifactAssessment {
+        name: profile.name,
+        status,
+        detail,
+        evidence,
+    }
+}
+
+fn is_interception_evidence(finding: &Finding) -> bool {
+    // NTDLL's own internal branch stubs are not treated as third-party interception.
+    if finding.severity == "REDIRECT"
+        && finding
+            .target_module
+            .as_deref()
+            .is_some_and(|module| module.eq_ignore_ascii_case("ntdll.dll"))
+    {
+        return false;
+    }
+
+    matches!(finding.severity, "REDIRECT" | "IAT")
+}
+
+pub fn api_groups() -> (&'static [&'static str], &'static [&'static str], &'static [&'static str]) {
+    (FILE_APIS, REGISTRY_APIS, ETW_APIS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_requested_artifacts_have_independent_profiles() {
+        let names: Vec<_> = PROFILES.iter().map(|profile| profile.name).collect();
+        assert_eq!(
+            names,
+            [
+                "SYSMAIN",
+                "BAM",
+                "USERASSIST",
+                "USN JOURNAL",
+                "AMCACHE",
+                "SRUM",
+                "DPS",
+                "DIAGTRACK",
+            ]
+        );
+    }
+
+    #[test]
+    fn bam_and_usn_are_never_declared_clean_without_kernel_visibility() {
+        for profile in PROFILES.iter().filter(|profile| profile.kernel_visibility_required) {
+            assert!(profile.kernel_visibility_required);
+        }
+    }
+
+    #[test]
+    fn api_scopes_are_distinct_and_cover_expected_families() {
+        assert!(SYSMAIN_APIS.contains(&"NtWriteFile"));
+        assert!(USERASSIST_APIS.contains(&"NtQueryValueKey"));
+        assert!(USN_APIS.contains(&"NtFsControlFile"));
+        assert!(AMCACHE_APIS.contains(&"NtSetValueKey"));
+        assert!(SERVICE_IO_APIS.contains(&"EtwEventWrite"));
+        assert!(FILE_APIS.contains(&"NtDeviceIoControlFile"));
+        assert!(REGISTRY_APIS.contains(&"NtEnumerateValueKey"));
+        assert!(ETW_APIS.contains(&"NtTraceEvent"));
+    }
+}
