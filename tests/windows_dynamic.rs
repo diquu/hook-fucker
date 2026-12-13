@@ -330,7 +330,7 @@ dynamic_case!(api_entrypoint_findings_are_counted, {
 dynamic_case!(scan_report_counters_are_nonnegative, {
     let report = live_report();
     let processes = live_processes();
-    assert!(report.regions_scanned <= usize::MAX);
+    assert!(report.regions_scanned > 0);
 });
 
 dynamic_case!(scan_report_has_consistent_architecture_flags, {
