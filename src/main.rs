@@ -66,7 +66,10 @@ fn main() -> Result<()> {
 
     for (process_info, report) in reports {
         if report.inaccessible || !report.findings.is_empty() {
-            println!("\nPROCESS  {}  (PID {})", process_info.name, process_info.pid);
+            println!(
+                "\nPROCESS  {}  (PID {})",
+                process_info.name, process_info.pid
+            );
         }
 
         if report.inaccessible {
