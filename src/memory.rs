@@ -358,8 +358,8 @@ mod tests {
             module_for_address(0x11FF, &modules).map(|module| module.name.as_str()),
             Some("sample.dll")
         );
-        assert_eq!(module_for_address(0x1200, &modules), None);
-        assert_eq!(module_for_address(0x0FFF, &modules), None);
+        assert!(module_for_address(0x1200, &modules).is_none());
+        assert!(module_for_address(0x0FFF, &modules).is_none());
     }
 
     #[test]
