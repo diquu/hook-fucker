@@ -57,6 +57,14 @@ const FILE_APIS: &[&str] = &[
     "NtQueryVolumeInformationFile",
     "NtFsControlFile",
     "NtDeviceIoControlFile",
+    "CreateFileW",
+    "ReadFile",
+    "WriteFile",
+    "DeviceIoControl",
+    "FindFirstFileW",
+    "FindNextFileW",
+    "GetFileAttributesW",
+    "DeleteFileW",
 ];
 
 const REGISTRY_APIS: &[&str] = &[
@@ -73,6 +81,14 @@ const REGISTRY_APIS: &[&str] = &[
     "NtRenameKey",
     "NtFlushKey",
     "NtNotifyChangeKey",
+    "RegOpenKeyExW",
+    "RegQueryValueExW",
+    "RegEnumKeyExW",
+    "RegEnumValueW",
+    "RegSetValueExW",
+    "RegDeleteValueW",
+    "RegCreateKeyExW",
+    "RegGetValueW",
 ];
 
 const ETW_APIS: &[&str] = &[
@@ -95,6 +111,10 @@ const SYSMAIN_APIS: &[&str] = &[
     "NtOpenKey",
     "NtQueryValueKey",
     "NtSetValueKey",
+    "RegOpenKeyExW",
+    "RegQueryValueExW",
+    "RegSetValueExW",
+    "RegCreateKeyExW",
 ];
 
 const USERASSIST_APIS: &[&str] = &[
@@ -105,6 +125,14 @@ const USERASSIST_APIS: &[&str] = &[
     "NtEnumerateValueKey",
     "NtSetValueKey",
     "NtDeleteValueKey",
+    "RegOpenKeyExW",
+    "RegQueryValueExW",
+    "RegEnumKeyExW",
+    "RegEnumValueW",
+    "RegSetValueExW",
+    "RegDeleteValueW",
+    "RegCreateKeyExW",
+    "RegGetValueW",
 ];
 
 const USN_APIS: &[&str] = &[
@@ -112,6 +140,8 @@ const USN_APIS: &[&str] = &[
     "NtOpenFile",
     "NtFsControlFile",
     "NtDeviceIoControlFile",
+    "CreateFileW",
+    "DeviceIoControl",
 ];
 
 const AMCACHE_APIS: &[&str] = &[
@@ -123,6 +153,10 @@ const AMCACHE_APIS: &[&str] = &[
     "NtOpenKey",
     "NtQueryValueKey",
     "NtSetValueKey",
+    "RegOpenKeyExW",
+    "RegQueryValueExW",
+    "RegSetValueExW",
+    "RegCreateKeyExW",
 ];
 
 const SERVICE_IO_APIS: &[&str] = &[
@@ -145,6 +179,22 @@ const SERVICE_IO_APIS: &[&str] = &[
     "EtwEventWriteTransfer",
     "NtTraceControl",
     "NtTraceEvent",
+    "CreateFileW",
+    "ReadFile",
+    "WriteFile",
+    "DeviceIoControl",
+    "FindFirstFileW",
+    "FindNextFileW",
+    "GetFileAttributesW",
+    "DeleteFileW",
+    "RegOpenKeyExW",
+    "RegQueryValueExW",
+    "RegEnumKeyExW",
+    "RegEnumValueW",
+    "RegSetValueExW",
+    "RegDeleteValueW",
+    "RegCreateKeyExW",
+    "RegGetValueW",
 ];
 
 const PROFILES: &[Profile] = &[
