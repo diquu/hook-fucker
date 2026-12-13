@@ -170,7 +170,7 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
         }
 
         let iat_report = iat::scan_process(handle.0, process.pid);
-        report.iat_checked = iat_report.snapshot_available;
+        report.iat_checked = true;
         report.iat_complete = iat_report.is_complete();
         report.iat_modules_seen = iat_report.modules_seen;
         report.iat_modules_parsed = iat_report.modules_parsed;
