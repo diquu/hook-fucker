@@ -145,7 +145,6 @@ fn enumerate_type(service_type: u32) -> Result<Vec<RawServiceInfo>> {
 pub fn enumerate() -> Result<Vec<ServiceInfo>> {
     let mut services: Vec<_> = enumerate_type(SERVICE_WIN32)?
         .into_iter()
-        .filter(|service| service.pid != 0)
         .map(|service| ServiceInfo {
             name: service.name,
             display_name: service.display_name,

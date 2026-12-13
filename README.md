@@ -21,7 +21,7 @@ DPS:         CLEAN / HOOKED / UNKNOWN
 DIAGTRACK:   CLEAN / HOOKED / UNKNOWN
 ```
 
-The scan maps SysMain, SRUM, DPS, and DiagTrack to their active service host processes; UserAssist to Explorer; and Amcache to the InventorySvc/AeLookupSvc hosts and the Compatibility Appraiser process when present. BAM and USN Journal are kernel-owned scopes: arbitrary redirects in unrelated user-mode processes are not attributed to them, so they remain UNKNOWN until their relevant kernel callback, dispatch, or filesystem-filter code can be inspected. Shared svchost processes are identified in the scope label; a process-level redirect in a shared host is not attributed to one service.
+The scan retains stopped services in the service inventory and maps SysMain, SRUM, DPS, and DiagTrack to their active service host processes when running; UserAssist to Explorer; and Amcache to the InventorySvc/AeLookupSvc hosts and the Compatibility Appraiser process when present. BAM and USN Journal are kernel-owned scopes: arbitrary redirects in unrelated user-mode processes are not attributed to them, so they remain UNKNOWN until their relevant kernel callback, dispatch, or filesystem-filter code can be inspected. Shared svchost processes are identified in the scope label; a process-level redirect in a shared host is not attributed to one service.
 
 Amcache is an application-inventory/presence artifact; an entry is not proof that a program executed. Its data can be created by the compatibility-appraisal task and by the shim engine during process launch. The scanner maps those known user-mode sources but does not parse or verify the Amcache hive itself.
 

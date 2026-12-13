@@ -363,6 +363,9 @@ fn assess_one(
                         .any(|name| service.name.eq_ignore_ascii_case(name))
                 })
                 .map(|service| {
+                    if service.state != "RUNNING" || service.pid == 0 {
+                        return format!("{} [{}; inactive]", service.name, service.state);
+                    }
                     let host = processes
                         .iter()
                         .find(|process| process.pid == service.pid)
@@ -396,6 +399,9 @@ fn assess_one(
                         .any(|name| service.name.eq_ignore_ascii_case(name))
                 })
                 .map(|service| {
+                    if service.state != "RUNNING" || service.pid == 0 {
+                        return format!("{} [{}; inactive]", service.name, service.state);
+                    }
                     let host = processes
                         .iter()
                         .find(|process| process.pid == service.pid)
