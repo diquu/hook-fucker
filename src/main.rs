@@ -56,6 +56,9 @@ fn main() -> Result<()> {
                 if report.regions_scanned > 0 {
                     println!("  [i] Executable regions inspected: {}", report.regions_scanned);
                 }
+                if report.iat_hooks_found > 0 {
+                    println!("  [i] NtCreateFile IAT redirections found: {}", report.iat_hooks_found);
+                }
                 println!();
             }
             Err(error) => {
