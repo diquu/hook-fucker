@@ -1,6 +1,6 @@
 [package]
 name = "hook-fucker"
-version = "0.4.0"
+version = "0.1.0"
 edition = "2021"
 description = "Read-only Windows process, memory, and artifact inspection"
 license = "MIT"
