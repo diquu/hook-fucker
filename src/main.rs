@@ -213,7 +213,7 @@ fn run() -> Result<()> {
     println!("Scan errors              {failed:>4}");
     println!("Executable regions       {executable_regions:>4}");
     println!(
-        "NTDLL entrypoints        {api_entrypoints_checked:>4} checked / {api_entrypoints_unreadable} unreadable"
+        "API entrypoints          {api_entrypoints_checked:>4} checked / {api_entrypoints_unreadable} unreadable"
     );
     println!("API entrypoint redirects {api_redirects:>4}");
     println!("IAT redirects            {iat_redirects:>4}");
@@ -252,7 +252,7 @@ fn run() -> Result<()> {
     }
 
     println!(
-        "Coverage: {} configured NTDLL API entrypoints and their NTDLL IAT imports. Kernel drivers, callbacks, minifilters, and direct syscalls are not inspected.",
+        "Coverage: {} configured NTDLL exports plus direct KernelBase/Advapi32 wrappers; IAT comparison is limited to NTDLL imports. Kernel drivers, callbacks, minifilters, and direct syscalls are not inspected.",
         hook_fucker::iat::CONFIGURED_API_COUNT
     );
     println!("Elapsed: {:.2?}", started.elapsed());
