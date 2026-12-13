@@ -608,7 +608,11 @@ fn registered_service_state(profile: &Profile, services: &[ServiceInfo]) -> Opti
 
     let registered: Vec<_> = services
         .iter()
-        .filter(|service| names.iter().any(|name| service.name.eq_ignore_ascii_case(name)))
+        .filter(|service| {
+            names
+                .iter()
+                .any(|name| service.name.eq_ignore_ascii_case(name))
+        })
         .collect();
 
     if registered.is_empty() {
@@ -626,7 +630,10 @@ fn registered_service_state(profile: &Profile, services: &[ServiceInfo]) -> Opti
             "Registered service(s) are not running in this snapshot: {}. No live service process was available for memory inspection.",
             stopped.join(", ")
         ))
-    } else if registered.iter().any(|service| service.state == "RUNNING" && service.pid != 0) {
+    } else if registered
+        .iter()
+        .any(|service| service.state == "RUNNING" && service.pid != 0)
+    {
         Some(
             "A target service is running, but its host process could not be mapped or fully inspected."
                 .to_string(),
@@ -698,7 +705,9 @@ mod tests {
 
         assert_eq!(srum.status, ArtifactStatus::Unknown);
         assert!(srum.target_summary.contains("SruSvc [STOPPED; inactive]"));
-        assert!(srum.detail.contains("Registered service(s) are not running"));
+        assert!(srum
+            .detail
+            .contains("Registered service(s) are not running"));
         assert!(srum.detail.contains("No live service process"));
     }
 
