@@ -591,6 +591,7 @@ fn wait_for_console_key() -> bool {
             input,
             original_mode & !(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT),
         ) == 0
+        {
             let _ = CloseHandle(input);
             return false;
         }
