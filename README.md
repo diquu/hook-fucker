@@ -25,7 +25,8 @@ The tool writes findings and the scan summary to the console only. It does not g
 - Resolves RIP-relative `FF 25` pointer slots to their current pointer value when readable.
 - Inspects selected `ntdll.dll` IAT imports: `NtCreateFile`, `NtOpenFile`, `NtQueryAttributesFile`, `NtQueryDirectoryFile`, `NtReadFile`, and `NtWriteFile`.
 - Reports inaccessible processes separately from inspected processes.
-- Keeps the process snapshot handle under RAII ownership.
+- Reports whether the IAT module snapshot, PE module parsing, selected ntdll exports, and import tables were fully inspected; incomplete collection is not reported as a clean result.
+- Keeps process and module snapshot handles under RAII ownership.
 - Exposes scanner modules as a library so Windows integration tests can exercise the live process APIs.
 
 ## Build
@@ -49,7 +50,7 @@ GitHub Actions runs the release build, unit tests, read-only dynamic self-inspec
 
 A signature match is a heuristic, not proof of a malicious hook. The current inline scanner checks only the beginning of each sampled executable region; it does not yet disassemble complete functions or compare loaded code with a trusted on-disk image. Regions larger than 1 MiB are sampled from their beginning and are counted as truncated.
 
-The IAT check compares selected import slots with exports resolved from the process's loaded `ntdll.dll`. It does not yet fully attribute redirection targets, model legitimate API wrappers, handle all PE edge cases, or inspect every import. A redirection is a review item, not a maliciousness verdict.
+The IAT check compares selected import slots with exports resolved from the process's loaded `ntdll.dll`. Module snapshot failures, unparsed modules, import-table read failures, and unresolved API exports are surfaced as incomplete coverage. The parser rejects malformed or out-of-image ranges rather than treating them as clean. It does not yet fully attribute redirection targets, model legitimate API wrappers, support every import-table variant, or inspect every API. A redirection is a review item, not a maliciousness verdict.
 
 Protected processes, access controls, process bitness differences, transient process exit, and unreadable pages can limit coverage. An inaccessible or partially inspected process must never be interpreted as clean.
 
