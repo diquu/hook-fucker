@@ -14,6 +14,7 @@ const MAX_NAMES: usize = 65_536;
 #[derive(Debug)]
 pub struct IatFinding {
     pub slot: usize,
+    pub api: &'static str,
 }
 
 fn read_remote(handle: HANDLE, address: usize, len: usize) -> Option<Vec<u8>> {
@@ -113,7 +114,7 @@ fn find_export(handle: HANDLE, image: Pe64, wanted: &str) -> Option<u32> {
     None
 }
 
-fn inspect_module(handle: HANDLE, module_base: usize, expected: usize) -> Vec<IatFinding> {
+fn inspect_module(handle: HANDLE, module_base: usize, expected: &[(&'static str, usize)]) -> Vec<IatFinding> {
     let mut findings = Vec::new();
     let Some(image) = pe64(handle, module_base) else { return findings };
     if image.import_rva == 0 || image.import_size < 20 {
@@ -154,14 +155,12 @@ fn inspect_module(handle: HANDLE, module_base: usize, expected: usize) -> Vec<Ia
             }
             let name_address = image.base + thunk as usize + 2;
             let Some(function_name) = remote_string(handle, name_address) else { continue };
-            if function_name != "NtCreateFile" {
-                continue;
-            }
+            let Some((api, expected_address)) = expected.iter().find(|(api, _)| *api == function_name) else { continue; };
 
             let slot = image.base + first_thunk as usize + thunk_index * 8;
             if let Some(actual) = remote_u64(handle, slot) {
-                if actual as usize != expected {
-                    findings.push(IatFinding { slot });
+                if actual as usize != *expected_address {
+                    findings.push(IatFinding { slot, api: *api });
                 }
             }
         }
@@ -198,12 +197,15 @@ pub fn scan_process(handle: HANDLE, pid: u32) -> Vec<IatFinding> {
         return Vec::new();
     };
     let Some(ntdll) = pe64(handle, *ntdll_base) else { return Vec::new() };
-    let Some(export_rva) = find_export(handle, ntdll, "NtCreateFile") else { return Vec::new() };
-    let expected = ntdll.base + export_rva as usize;
+    let apis: &[&'static str] = &["NtCreateFile", "NtOpenFile", "NtQueryAttributesFile", "NtQueryDirectoryFile", "NtReadFile", "NtWriteFile"];
+    let expected: Vec<(&'static str, usize)> = apis.iter().filter_map(|api| {
+        find_export(handle, ntdll, api).map(|rva| (*api, ntdll.base + rva as usize))
+    }).collect();
+    if expected.is_empty() { return Vec::new(); }
 
     let mut findings = Vec::new();
     for (_, base) in modules {
-        findings.extend(inspect_module(handle, base, expected));
+        findings.extend(inspect_module(handle, base, &expected));
     }
     findings
 }
