@@ -39,6 +39,9 @@ fn main() -> Result<()> {
     let mut iat_modules_unparsed = 0usize;
     let mut iat_import_tables_incomplete = 0usize;
     let mut iat_apis_resolved = 0usize;
+    let mut api_entrypoints_checked = 0usize;
+    let mut api_entrypoints_unreadable = 0usize;
+    let mut api_entrypoint_inline_findings = 0usize;
     let mut findings_total = 0usize;
     let mut reports = Vec::new();
     let mut errors = Vec::new();
@@ -63,6 +66,9 @@ fn main() -> Result<()> {
                 unreadable_regions += report.regions_unreadable;
                 bytes_read += report.bytes_read;
                 iat_redirections += report.iat_hooks_found;
+                api_entrypoints_checked += report.api_entrypoints_checked;
+                api_entrypoints_unreadable += report.api_entrypoints_unreadable;
+                api_entrypoint_inline_findings += report.api_entrypoint_inline_findings;
                 if report.iat_checked {
                     iat_checked_processes += 1;
                     iat_modules_seen += report.iat_modules_seen;
@@ -172,6 +178,9 @@ fn main() -> Result<()> {
     println!("IAT modules not parsed:       {iat_modules_unparsed}");
     println!("IAT import tables incomplete: {iat_import_tables_incomplete}");
     println!("IAT API exports resolved:     {iat_apis_resolved}");
+    println!("API entrypoints inspected:    {api_entrypoints_checked}");
+    println!("API entrypoints unreadable:   {api_entrypoints_unreadable}");
+    println!("API inline branch findings:   {api_entrypoint_inline_findings}");
     println!("IAT redirections:             {iat_redirections}");
     println!("Findings:                     {findings_total}");
     println!("Elapsed:                     {:.2?}", started.elapsed());
