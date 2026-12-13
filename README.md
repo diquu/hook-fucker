@@ -11,7 +11,7 @@ This release adds a read-only Windows process scanner:
 - Walks committed memory regions with `VirtualQueryEx`.
 - Reads executable regions with `ReadProcessMemory`.
 - Checks region prefixes for a small set of jump and trampoline signatures.
-- Enumerates loaded modules and inspects PE import tables for redirected `ntdll!NtCreateFile` IAT entries, matching the Prefetch-hook technique found in the supplied sample.
+- Enumerates loaded modules and inspects PE import tables for redirected `ntdll!NtCreateFile` IAT entries, matching the Prefetch-hook technique found in the supplied sample. It covers `NtCreateFile`, `NtOpenFile`, `NtQueryAttributesFile`, `NtQueryDirectoryFile`, `NtReadFile` and `NtWriteFile` imports from `ntdll.dll.
 - Displays results directly in the CLI. There is no JSON output mode.
 
 ## Build
