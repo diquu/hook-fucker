@@ -204,16 +204,16 @@ dynamic_case!(self_scan_api_entrypoints_are_read, {
     assert!(report.api_entrypoints_checked > 0);
 });
 
-dynamic_case!(api_entrypoint_read_count_is_bounded_by_resolved_exports, {
+dynamic_case!(api_entrypoint_read_count_is_bounded_by_available_exports, {
     let report = live_report();
     let processes = live_processes();
-    assert!(report.api_entrypoints_checked <= report.iat_apis_resolved);
+    assert!(report.api_entrypoints_checked <= report.api_entrypoints_available.len());
 });
 
 dynamic_case!(api_entrypoint_unreadable_count_is_bounded, {
     let report = live_report();
     let processes = live_processes();
-    assert!(report.api_entrypoints_unreadable <= report.iat_apis_resolved);
+    assert!(report.api_entrypoints_unreadable <= report.api_entrypoints_available.len());
 });
 
 dynamic_case!(api_entrypoint_findings_do_not_exceed_checked_entries, {
