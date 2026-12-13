@@ -30,12 +30,64 @@ pub fn extract_path_literals_from_bytes(bytes: &[u8]) -> Vec<String> {
 
     candidates
         .into_iter()
-        .filter(|value| looks_like_path_or_registry_key(value))
+        .flat_map(|value| split_path_candidates(&value))
         .map(|value| normalize_candidate(&value))
         .filter(|value| !value.is_empty())
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
         .take(MAX_RESULTS)
+        .collect()
+}
+
+fn split_path_candidates(value: &str) -> Vec<String> {
+    let lower = value.to_ascii_lowercase();
+    let mut starts = Vec::<usize>::new();
+
+    for (offset, _) in lower.match_indices(":\\") {
+        if offset > 0 && lower.as_bytes()[offset - 1].is_ascii_alphabetic() {
+            starts.push(offset - 1);
+        }
+    }
+
+    for marker in [
+        "\\\\",
+        "\\device\\",
+        "\\??\\",
+        "\\registry\\",
+        "hklm\\",
+        "hkcu\\",
+        "hkey_local_machine\\",
+        "hkey_current_user\\",
+    ] {
+        starts.extend(lower.match_indices(marker).map(|(offset, _)| offset));
+    }
+
+    starts.sort_unstable();
+    starts.dedup();
+
+    starts
+        .into_iter()
+        .filter_map(|start| {
+            let suffix = &value[start..];
+            let lower_suffix = suffix.to_ascii_lowercase();
+            let end = [
+                ".exe", ".dll", ".sys", ".dat", ".db", ".pf", ".etl", ".evtx",
+            ]
+            .iter()
+            .filter_map(|extension| {
+                lower_suffix
+                    .find(extension)
+                    .map(|offset| offset + extension.len())
+            })
+            .min()
+            .unwrap_or(suffix.len());
+
+            let candidate = suffix[..end].trim_end_matches(|character: char| {
+                character.is_whitespace() || matches!(character, ',' | ';' | '"' | '\'' | ')')
+            });
+
+            looks_like_path_or_registry_key(candidate).then(|| candidate.to_string())
+        })
         .collect()
 }
 
@@ -117,11 +169,9 @@ mod tests {
 
     #[test]
     fn finds_ascii_windows_file_paths() {
-        let bytes = b"noise C:\\ProgramData\\Sample\\target.exe trailing";
+        let bytes = b"noise C:\ProgramData\Sample\target.exe trailing";
         let result = extract_path_literals_from_bytes(bytes);
-        assert!(result
-            .iter()
-            .any(|value| value.contains("C:\\ProgramData\\Sample\\target.exe")));
+        assert!(result.iter().any(|value| value == "C:\ProgramData\Sample\target.exe"));
     }
 
     #[test]
