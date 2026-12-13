@@ -314,7 +314,7 @@ dynamic_case!(iat_findings_have_target_addresses, {
     assert!(report
         .findings
         .iter()
-        .filter(|f| f.description.contains("IAT entry redirected"))
+        .filter(|f| f.description.contains("IAT slot differs"))
         .all(|f| f.target.is_some()));
 });
 
