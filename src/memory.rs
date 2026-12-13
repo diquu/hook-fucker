@@ -1,4 +1,4 @@
-use crate::{hooks, process::ProcessInfo};
+use crate::{hooks, iat, process::ProcessInfo};
 use anyhow::Result;
 use windows_sys::Win32::{
     Foundation::CloseHandle,
@@ -23,6 +23,7 @@ pub struct Finding {
 pub struct ScanReport {
     pub inaccessible: bool,
     pub regions_scanned: usize,
+    pub iat_hooks_found: usize,
     pub findings: Vec<Finding>,
 }
 
@@ -100,6 +101,16 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
             }
 
             address = next;
+        }
+
+        let iat_hits = iat::scan_process(handle, process.pid);
+        report.iat_hooks_found = iat_hits.len();
+        for hit in iat_hits {
+            report.findings.push(Finding {
+                severity: "REVIEW",
+                description: "ntdll!NtCreateFile IAT entry redirected from the loaded ntdll export",
+                address: hit.slot,
+            });
         }
 
         CloseHandle(handle);
