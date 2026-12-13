@@ -24,7 +24,9 @@ jobs:
         run: cargo check --all-targets
       - name: Release build
         run: cargo build --release
-      - name: Unit and dynamic self-inspection tests
-        run: cargo test --all-targets -- --test-threads=1
+      - name: Unit tests
+        run: cargo test --lib -- --test-threads=1
+      - name: Dynamic process self-inspection
+        run: cargo test --test windows_dynamic -- --test-threads=1
       - name: Clippy
         run: cargo clippy --all-targets --all-features -- -D warnings
