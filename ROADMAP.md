@@ -37,7 +37,7 @@ This document is the implementation checklist for HOOK FUCKER. Detection changes
 - [ ] Capture process creation time and session.
 - [ ] Detect process exit between enumeration and inspection.
 - [ ] Record per-process access failures and Win32 error codes.
-- [ ] Add RAII ownership for every opened process handle.
+- [x] Add RAII ownership for every opened process handle.
 - [ ] Add integration cases for short-lived and inaccessible processes.
 - [ ] Add PID reuse protection using creation-time identity.
 
