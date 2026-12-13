@@ -16,10 +16,6 @@ use windows_sys::Win32::System::Console::{
     GetConsoleMode, GetStdHandle, SetConsoleMode, ENABLE_VIRTUAL_TERMINAL_PROCESSING,
     STD_OUTPUT_HANDLE,
 };
-use windows_sys::Win32::System::Console::{
-    GetConsoleMode, GetStdHandle, SetConsoleMode, ENABLE_VIRTUAL_TERMINAL_PROCESSING,
-    STD_OUTPUT_HANDLE,
-};
 
 const AUTHOR_LINE: &str = "made by diquu -- made with <3";
 const FPS: Duration = Duration::from_millis(33);
@@ -28,14 +24,54 @@ const GLITCH_GLYPHS: &[u8] = b"0123456789[]{}!?<>/\\|#$%&";
 const SHADE: &[u8] = b".,:-~=+*x%#@";
 
 const FONT: [(&str, [&str; 7]); 8] = [
-    ("H", ["1100011", "1100011", "1100011", "1111111", "1100011", "1100011", "1100011"]),
-    ("O", ["0011100", "0110110", "1100011", "1100011", "1100011", "0110110", "0011100"]),
-    ("K", ["1100011", "1100110", "1101100", "1111000", "1101100", "1100110", "1100011"]),
-    ("F", ["1111111", "1100000", "1100000", "1111110", "1100000", "1100000", "1100000"]),
-    ("U", ["1100011", "1100011", "1100011", "1100011", "1100011", "0110110", "0011100"]),
-    ("C", ["0011111", "0110000", "1100000", "1100000", "1100000", "0110000", "0011111"]),
-    ("E", ["1111111", "1100000", "1100000", "1111110", "1100000", "1100000", "1111111"]),
-    ("R", ["1111110", "1100011", "1100011", "1111110", "1101100", "1100110", "1100011"]),
+    (
+        "H",
+        [
+            "1100011", "1100011", "1100011", "1111111", "1100011", "1100011", "1100011",
+        ],
+    ),
+    (
+        "O",
+        [
+            "0011100", "0110110", "1100011", "1100011", "1100011", "0110110", "0011100",
+        ],
+    ),
+    (
+        "K",
+        [
+            "1100011", "1100110", "1101100", "1111000", "1101100", "1100110", "1100011",
+        ],
+    ),
+    (
+        "F",
+        [
+            "1111111", "1100000", "1100000", "1111110", "1100000", "1100000", "1100000",
+        ],
+    ),
+    (
+        "U",
+        [
+            "1100011", "1100011", "1100011", "1100011", "1100011", "0110110", "0011100",
+        ],
+    ),
+    (
+        "C",
+        [
+            "0011111", "0110000", "1100000", "1100000", "1100000", "0110000", "0011111",
+        ],
+    ),
+    (
+        "E",
+        [
+            "1111111", "1100000", "1100000", "1111110", "1100000", "1100000", "1111111",
+        ],
+    ),
+    (
+        "R",
+        [
+            "1111110", "1100011", "1100011", "1111110", "1101100", "1100110", "1100011",
+        ],
+    ),
 ];
 
 #[derive(Clone, Copy)]
@@ -220,8 +256,8 @@ fn make_frame(time: f32, width: usize, height: usize, logo: &Logo) -> String {
         }
     }
 
-    let swirl = std::f32::consts::TAU
-        * (smoothstep(1.3, 4.3, time) + smoothstep(6.0, 7.8, time) * 0.65);
+    let swirl =
+        std::f32::consts::TAU * (smoothstep(1.3, 4.3, time) + smoothstep(6.0, 7.8, time) * 0.65);
     let breath = 1.0 + 0.012 * (time * 1.7).sin();
 
     for (index, pixel) in logo.pixels.iter().enumerate() {
@@ -259,7 +295,8 @@ fn make_frame(time: f32, width: usize, height: usize, logo: &Logo) -> String {
             )
         } else {
             let ramp = SHADE[((pixel.seed * SHADE.len() as f32) as usize).min(SHADE.len() - 1)];
-            let edge = pixel.x < 1.0 || pixel.x > logo.width - 8.0 || pixel.y == 0.0 || pixel.y == 6.0;
+            let edge =
+                pixel.x < 1.0 || pixel.x > logo.width - 8.0 || pixel.y == 0.0 || pixel.y == 6.0;
             let glyph = if edge { b'@' } else { ramp };
             let gradient = (pixel.x / logo.width.max(1.0)).clamp(0.0, 1.0);
             (
@@ -288,16 +325,7 @@ fn make_frame(time: f32, width: usize, height: usize, logo: &Logo) -> String {
             rgb = (175, 125, 255);
         }
 
-        put(
-            &mut cells,
-            width,
-            height,
-            x,
-            y,
-            final_glyph,
-            rgb,
-            priority,
-        );
+        put(&mut cells, width, height, x, y, final_glyph, rgb, priority);
 
         if settled < 0.98 && time > 1.0 {
             let trail_x = target_x + (moving_x - target_x) * 0.28;
@@ -336,7 +364,11 @@ fn make_frame(time: f32, width: usize, height: usize, logo: &Logo) -> String {
                         x as f32,
                         y as f32,
                         b'o',
-                        ((165.0 * fade) as u8, (125.0 * fade) as u8, (255.0 * fade) as u8),
+                        (
+                            (165.0 * fade) as u8,
+                            (125.0 * fade) as u8,
+                            (255.0 * fade) as u8,
+                        ),
                         1,
                     );
                 }
@@ -353,11 +385,7 @@ fn make_frame(time: f32, width: usize, height: usize, logo: &Logo) -> String {
                 output.push(' ');
             } else {
                 let (r, g, b) = cell.rgb;
-                let _ = write!(
-                    output,
-                    "\x1b[38;2;{r};{g};{b}m{}",
-                    cell.glyph as char
-                );
+                let _ = write!(output, "\x1b[38;2;{r};{g};{b}m{}", cell.glyph as char);
             }
         }
         output.push_str("\x1b[0m\r\n");
@@ -375,8 +403,7 @@ fn draw_stars(cells: &mut [Cell], width: usize, height: usize, time: f32) {
         let seed2 = hash01(index + 1700);
         let x = (seed * width as f32 + (time * (1.4 + seed2 * 2.5)).sin() * 2.0)
             .rem_euclid(width as f32);
-        let y = (seed2 * height as f32 - time * (0.6 + seed * 1.9))
-            .rem_euclid(height as f32);
+        let y = (seed2 * height as f32 - time * (0.6 + seed * 1.9)).rem_euclid(height as f32);
         let pulse = (0.35 + 0.65 * (time * 1.3 + seed * 7.0).sin().abs()).clamp(0.0, 1.0);
         let brightness = (70.0 + pulse * 125.0) as u8;
         put(
@@ -532,7 +559,9 @@ fn wait_for_console_key() -> bool {
         Storage::FileSystem::{
             CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
         },
-        System::Console::{GetConsoleMode, ReadConsoleW, SetConsoleMode, ENABLE_ECHO_INPUT, ENABLE_LINE_INPUT},
+        System::Console::{
+            GetConsoleMode, ReadConsoleW, SetConsoleMode, ENABLE_ECHO_INPUT, ENABLE_LINE_INPUT,
+        },
     };
 
     const CONIN: [u16; 7] = [67, 79, 78, 73, 78, 36, 0];
@@ -558,7 +587,10 @@ fn wait_for_console_key() -> bool {
             return false;
         }
 
-        if SetConsoleMode(input, original_mode & !(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT)) == 0 {
+        if SetConsoleMode(
+            input,
+            original_mode & !(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT),
+        ) == 0
             let _ = CloseHandle(input);
             return false;
         }
