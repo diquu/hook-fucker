@@ -14,13 +14,17 @@ jobs:
   windows:
     name: Windows build and tests
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Build
+      - name: Formatting
+        run: cargo fmt --all -- --check
+      - name: Static analysis
+        run: cargo check --all-targets
+      - name: Release build
         run: cargo build --release
       - name: Unit and dynamic self-inspection tests
         run: cargo test --all-targets -- --test-threads=1
       - name: Clippy
-        run: cargo clippy --all-targets --all-features
+        run: cargo clippy --all-targets --all-features -- -D warnings
