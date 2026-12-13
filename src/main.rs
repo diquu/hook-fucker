@@ -105,7 +105,9 @@ fn main() -> Result<()> {
             println!("  [UNAVAILABLE] Process memory could not be opened.");
         }
         if report.unsupported_bitness {
-            println!("  [UNSUPPORTED] WOW64 process skipped; x86 memory decoding is not implemented.");
+            println!(
+                "  [UNSUPPORTED] WOW64 process skipped; x86 memory decoding is not implemented."
+            );
         }
         if report.architecture_check_failed {
             println!("  [INCOMPLETE] Process architecture could not be determined.");
