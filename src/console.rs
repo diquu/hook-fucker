@@ -324,7 +324,15 @@ fn make_frame(time: f32, width: usize, height: usize, logo: &Logo) -> String {
             rgb = (175, 125, 255);
         }
 
-        put(&mut cells, width, height, (x, y), final_glyph, rgb, priority);
+        put(
+            &mut cells,
+            width,
+            height,
+            (x, y),
+            final_glyph,
+            rgb,
+            priority,
+        );
 
         if settled < 0.98 && time > 1.0 {
             let trail_x = target_x + (moving_x - target_x) * 0.28;
