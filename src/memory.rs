@@ -226,8 +226,8 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
                 let (target, target_slot) = match hit.target_kind {
                     TargetKind::IndirectSlot => {
                         let slot = hit.target;
-                        let destination = slot
-                            .and_then(|value| read_remote_pointer(handle.0, value as usize));
+                        let destination =
+                            slot.and_then(|value| read_remote_pointer(handle.0, value as usize));
                         (destination, slot)
                     }
                     TargetKind::Unresolved => (None, None),
