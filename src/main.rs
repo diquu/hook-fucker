@@ -20,7 +20,9 @@ fn main() {
 #[cfg(windows)]
 fn run() -> Result<()> {
     let package_version = env!("CARGO_PKG_VERSION");
-    let display_version = package_version.strip_suffix(".0").unwrap_or(package_version);
+    let display_version = package_version
+        .strip_suffix(".0")
+        .unwrap_or(package_version);
     console::show_intro(&format!("v{display_version}"));
 
     let started = Instant::now();
