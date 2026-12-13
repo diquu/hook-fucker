@@ -1,4 +1,4 @@
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
 use crossterm::{
@@ -164,7 +164,7 @@ pub fn wait_for_exit() {
         let _ = terminal::disable_raw_mode();
     } else {
         let mut input = String::new();
-        let _ = io::stdin().read_to_string(&mut input);
+        let _ = io::stdin().read_line(&mut input);
     }
 
     println!();
