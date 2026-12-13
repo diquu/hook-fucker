@@ -92,7 +92,7 @@ pub fn show_intro(version: &str) {
             stdout,
             SetForegroundColor(color),
             Print(line),
-            Print("\\r\\n"),
+            Print("\r\n"),
             ResetColor
         );
         let _ = stdout.flush();
