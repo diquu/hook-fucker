@@ -46,10 +46,32 @@ pub const CONFIGURED_APIS: &[&str] = &[
     "NtTraceEvent",
 ];
 pub const CONFIGURED_API_COUNT: usize = CONFIGURED_APIS.len();
+pub const KERNELBASE_APIS: &[&str] = &[
+    "CreateFileW",
+    "ReadFile",
+    "WriteFile",
+    "DeviceIoControl",
+    "FindFirstFileW",
+    "FindNextFileW",
+    "GetFileAttributesW",
+    "DeleteFileW",
+];
+
+pub const ADVAPI32_APIS: &[&str] = &[
+    "RegOpenKeyExW",
+    "RegQueryValueExW",
+    "RegEnumKeyExW",
+    "RegEnumValueW",
+    "RegSetValueExW",
+    "RegDeleteValueW",
+    "RegCreateKeyExW",
+    "RegGetValueW",
+];
 
 #[derive(Clone, Debug)]
 pub struct ApiExport {
     pub name: &'static str,
+    pub library: String,
     pub address: usize,
 }
 
@@ -518,9 +540,43 @@ pub fn scan_process(handle: HANDLE, pid: u32) -> IatScanReport {
         .iter()
         .map(|(name, address)| ApiExport {
             name,
+            library: "ntdll.dll".to_string(),
             address: *address,
         })
         .collect();
+
+    for (library, api_names) in [
+        ("kernelbase.dll", KERNELBASE_APIS),
+        ("advapi32.dll", ADVAPI32_APIS),
+    ] {
+        let Some((module, image)) = parsed_modules
+            .iter()
+            .find(|(module, _)| module.name.eq_ignore_ascii_case(library))
+        else {
+            continue;
+        };
+
+        for api in api_names {
+            let Some(address) = find_export(handle, *image, api)
+                .and_then(|rva| image.base.checked_add(rva as usize))
+            else {
+                continue;
+            };
+
+            if !report
+                .api_exports
+                .iter()
+                .any(|existing| existing.name == *api && existing.address == address)
+            {
+                report.api_exports.push(ApiExport {
+                    name: api,
+                    library: module.name.clone(),
+                    address,
+                });
+            }
+        }
+    }
+
     if expected.is_empty() {
         report.issue = Some("No configured ntdll exports could be resolved.");
         return report;
