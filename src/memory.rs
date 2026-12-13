@@ -15,7 +15,7 @@ use windows_sys::Win32::{
 #[derive(Debug)]
 pub struct Finding {
     pub severity: &'static str,
-    pub description: &'static str,
+    pub description: String,
     pub address: usize,
 }
 
@@ -93,7 +93,7 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
                     for hit in hooks::inspect_prefix(&buffer[..bytes_read]) {
                         report.findings.push(Finding {
                             severity: hit.severity,
-                            description: hit.description,
+                            description: hit.description.to_string(),
                             address: base.saturating_add(hit.offset),
                         });
                     }
@@ -108,7 +108,7 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
         for hit in iat_hits {
             report.findings.push(Finding {
                 severity: "REVIEW",
-                description: "ntdll!NtCreateFile IAT entry redirected from the loaded ntdll export",
+                description: format!("ntdll!{} IAT entry redirected from loaded ntdll export", hit.api),
                 address: hit.slot,
             });
         }
