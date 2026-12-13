@@ -543,6 +543,7 @@ mod tests {
     fn incomplete_import_table_prevents_complete_coverage() {
         let report = IatScanReport {
             snapshot_available: true,
+            api_exports: Vec::new(),
             modules: Vec::new(),
             modules_seen: 1,
             modules_parsed: 1,
