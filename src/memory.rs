@@ -57,10 +57,7 @@ fn is_executable(protect: u32) -> bool {
     )
 }
 
-unsafe fn read_remote_pointer(
-    handle: HANDLE,
-    address: usize,
-) -> Option<u64> {
+unsafe fn read_remote_pointer(handle: HANDLE, address: usize) -> Option<u64> {
     if address == 0 {
         return None;
     }
@@ -148,8 +145,9 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
                         let (target, target_slot) = match hit.target_kind {
                             TargetKind::IndirectSlot => {
                                 let slot = hit.target;
-                                let destination = slot
-                                    .and_then(|value| read_remote_pointer(handle.0, value as usize));
+                                let destination = slot.and_then(|value| {
+                                    read_remote_pointer(handle.0, value as usize)
+                                });
                                 (destination, slot)
                             }
                             TargetKind::Unresolved => (None, None),
