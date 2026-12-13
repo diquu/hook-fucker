@@ -1,49 +1,56 @@
 # HOOK FUCKER
 
-Windows process and hook inspection, built in Rust.
+Read-only Windows API-hook inspection focused on components that maintain execution, file, and diagnostic artifacts.
 
 ## Run
 
-Launch `hook-fucker.exe`. There are no command-line arguments. Windows requests administrator elevation through the executable manifest.
+Launch `hook-fucker.exe`. The executable requests administrator elevation through its embedded manifest. The startup wordmark is rendered in-place in the terminal; press any key or left-click to skip it. Mouse movement does not skip the animation.
 
-The startup animation procedurally builds the HOOK FUCKER wordmark from ASCII particles, with a rotating field, glitch frames, a light sweep and an expanding ring. Press any key or the left mouse button to skip it. Mouse movement does not skip the animation. After the scan, press any key to close the console.
+## Artifact checks
 
-## What is inspected
+The summary reports each target independently:
 
-- Running process inventory and executable image names.
-- Windows services associated with their host process and PID.
-- Committed executable memory regions and read-coverage counters.
-- The entry bytes of six configured NTDLL file APIs: `NtCreateFile`, `NtOpenFile`, `NtQueryAttributesFile`, `NtQueryDirectoryFile`, `NtReadFile`, and `NtWriteFile`.
-- IAT imports for those APIs, compared with the corresponding exports in the same process's loaded `ntdll.dll`.
+```text
+SYSMAIN:     CLEAN / HOOKED / UNKNOWN
+BAM:         CLEAN / HOOKED / UNKNOWN
+USERASSIST:  CLEAN / HOOKED / UNKNOWN
+USN JOURNAL: CLEAN / HOOKED / UNKNOWN
+AMCACHE:     CLEAN / HOOKED / UNKNOWN
+SRUM:        CLEAN / HOOKED / UNKNOWN
+DPS:         CLEAN / HOOKED / UNKNOWN
+DIAGTRACK:   CLEAN / HOOKED / UNKNOWN
+```
 
-The executable-region walker does **not** label an `E9`, `FF 25`, or other jump opcode at an arbitrary page boundary as a hook. Those patterns commonly occur in JIT code, runtime dispatch, and padding. Redirect findings are limited to the configured NTDLL entrypoints and matching IAT slots.
+The scanner maps service-backed artifacts to their active service host process, UserAssist to Explorer, and USN/BAM checks to the broader user-mode process set. It then examines relevant NTDLL API entrypoints and NTDLL import-address-table slots in each mapped process.
 
-## Results
+The monitored API families cover file access, registry access, volume control, and ETW event emission. Entry-point signatures include relative and short jumps, RIP-relative indirect jumps, absolute-register trampolines, push/return trampolines, and zero-return stubs. A finding is attributed to the process, API name, and destination module when the destination can be resolved.
 
-The summary groups redirects into:
+## Status meanings
 
-- **Process-local**: the destination is inside the process executable.
-- **Application-bundled**: the destination module is in the same installation directory as the process image.
-- **Runtime**: the destination is in a known Windows or managed-runtime module.
-- **External**: the destination belongs to another loaded module.
-- **Unattributed**: the destination could not be mapped to a loaded module.
+- **HOOKED** — a configured API redirection or import-table change was found in a process mapped to that artifact. This is evidence of interception, not proof that a particular file was hidden or that the hook is malicious.
+- **CLEAN** — the mapped user-mode process/API scope was inspected and no configured hook indicator was found.
+- **UNKNOWN** — the mapped service or process was unavailable, access or API coverage was incomplete, or kernel-mode visibility is required but unavailable.
 
-Process-local, application-bundled, and runtime redirects are shown as context; they are not automatically called malicious. External or unattributed destinations require review, but a redirection alone is not proof of malware.
+BAM and USN Journal cannot be declared clean from this user-mode scan alone. Their relevant surfaces can include kernel drivers, filesystem minifilters, and kernel callbacks, which this version does not inspect. The same limitation applies to kernel SSDT/inline hooks, direct syscalls, and activity hidden below NTDLL.
 
-The verdict is **INCONCLUSIVE** whenever process access, architecture support, NTDLL coverage, or memory reads are incomplete. It does not print a per-process wall of access-denied messages; access failures are summarized by count and Win32 error code. The process and service inventories are shown separately.
+The current IAT comparison covers imports from the process's loaded `ntdll.dll`; it is not a complete comparison of every import from KernelBase, Advapi32, or other DLLs. WOW64 processes are not decoded by this x64 build. Protected or inaccessible processes remain unknown rather than clean.
 
-This scanner checks six NTDLL APIs and their IAT imports. It is not a full malware scanner and does not inspect every process API, kernel callback, driver, or persistence location.
+## Important interpretation
+
+A service being stopped does not mean its artifact is clean. A loaded module or an API redirection is not automatically malicious. In particular, legitimate security, compatibility, accessibility, and instrumentation software can install hooks. Review the target module, its path, signature, process owner, and the API affected before drawing a conclusion.
+
+This is a focused user-mode hook inspection tool, not a complete malware scanner or a complete forensic integrity verifier.
 
 ## Build and test
 
 Use a 64-bit Windows Rust toolchain:
 
 ```powershell
+cargo fmt --all -- --check
+cargo check --all-targets
 cargo build --release
 cargo test --all-targets -- --test-threads=1
 cargo clippy --all-targets --all-features -- -D warnings
 ```
 
-GitHub Actions verifies formatting, compilation, the embedded `requireAdministrator` manifest, unit tests, the 50-case Windows dynamic integration suite, artifact upload, and Clippy.
-
-The package version remains `0.1.0` and the public release tag is `v0.1`.
+The package version remains `0.1.0` and the public release line remains `v0.1`.
