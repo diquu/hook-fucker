@@ -1,5 +1,6 @@
 #![cfg(windows)]
 
+pub mod artifacts;
 pub mod hooks;
 pub mod iat;
 pub mod memory;
