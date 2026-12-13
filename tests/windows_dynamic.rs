@@ -100,7 +100,9 @@ dynamic_case!(enumerator_returns_stable_current_pid, {
 dynamic_case!(process_snapshot_contains_valid_entries, {
     let report = live_report();
     let processes = live_processes();
-    assert!(processes.iter().all(|p| p.pid > 0 && !p.name.is_empty()));
+    // Windows includes the special System Idle Process with PID 0.
+    // Validate names rather than incorrectly requiring every PID to be positive.
+    assert!(processes.iter().all(|p| !p.name.trim().is_empty()));
 });
 
 dynamic_case!(self_scan_is_accessible, {
