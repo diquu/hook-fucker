@@ -135,7 +135,11 @@ fn run() -> Result<()> {
         println!("No external or application-bundled hook destination modules were attributed.");
     }
     for (module_path, apis) in &hook_module_paths {
-        println!("  {}  [{}]", module_path, apis.iter().cloned().collect::<Vec<_>>().join(", "));
+        println!(
+            "  {}  [{}]",
+            module_path,
+            apis.iter().cloned().collect::<Vec<_>>().join(", ")
+        );
         match strings::extract_path_literals(module_path) {
             Ok(candidates) if !candidates.is_empty() => {
                 for candidate in candidates {
