@@ -16,6 +16,12 @@ const MAX_IMAGE_SIZE: usize = 1024 * 1024 * 1024;
 const CONFIGURED_API_COUNT: usize = 6;
 
 #[derive(Clone, Debug)]
+pub struct ApiExport {
+    pub name: &'static str,
+    pub address: usize,
+}
+
+#[derive(Clone, Debug)]
 pub struct LoadedModule {
     pub name: String,
     pub path: String,
@@ -34,6 +40,7 @@ pub struct IatFinding {
 #[derive(Debug, Default)]
 pub struct IatScanReport {
     pub snapshot_available: bool,
+    pub api_exports: Vec<ApiExport>,
     pub modules: Vec<LoadedModule>,
     pub modules_seen: usize,
     pub modules_parsed: usize,
@@ -482,6 +489,13 @@ pub fn scan_process(handle: HANDLE, pid: u32) -> IatScanReport {
         })
         .collect();
     report.apis_resolved = expected.len();
+    report.api_exports = expected
+        .iter()
+        .map(|(name, address)| ApiExport {
+            name,
+            address: *address,
+        })
+        .collect();
     if expected.is_empty() {
         report.issue = Some("No configured ntdll exports could be resolved.");
         return report;
