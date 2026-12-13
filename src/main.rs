@@ -9,16 +9,22 @@ use hook_fucker::{memory, process};
 use std::time::Instant;
 
 #[cfg(windows)]
-fn main() -> Result<()> {
-    console::show_intro();
+fn main() {
+    if let Err(error) = run() {
+        console::print_error(&format!("{error:#}"));
+    }
 
-    println!("HOOK FUCKER v{}", env!("CARGO_PKG_VERSION"));
-    println!("Read-only process and memory inspection");
-    println!("No command-line arguments or report exports.\n");
+    console::wait_for_exit();
+}
+
+#[cfg(windows)]
+fn run() -> Result<()> {
+    console::show_intro(env!("CARGO_PKG_VERSION"));
 
     let started = Instant::now();
     let processes = process::enumerate()?;
     let total = processes.len();
+    console::print_scan_header(total);
     let progress = console::ProgressBar::new(total);
 
     let mut inspected = 0usize;
