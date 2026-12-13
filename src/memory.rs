@@ -273,7 +273,7 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
         for api in &iat_report.api_exports {
             report
                 .api_entrypoints_available
-                .insert(api.name.to_string());
+                .insert(format!("{}!{}", api.library, api.name));
             let mut buffer = [0u8; 32];
             let mut bytes_read = 0usize;
             let ok = windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory(
