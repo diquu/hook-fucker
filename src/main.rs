@@ -148,11 +148,7 @@ fn run() -> Result<()> {
                         .target_module
                         .clone()
                         .unwrap_or_else(|| "unknown target".to_string());
-                    let key = (
-                        class_name.to_string(),
-                        process_info.name.clone(),
-                        target,
-                    );
+                    let key = (class_name.to_string(), process_info.name.clone(), target);
                     let group = redirect_groups.entry(key).or_insert_with(|| RedirectGroup {
                         process_count: BTreeSet::new(),
                         apis: BTreeSet::new(),
@@ -169,7 +165,9 @@ fn run() -> Result<()> {
                             group.apis.insert(api.trim_end_matches(':').to_string());
                         }
                     } else if let Some(api) = finding.description.split("ntdll!").nth(1) {
-                        group.apis.insert(api.split_whitespace().next().unwrap_or("").to_string());
+                        group
+                            .apis
+                            .insert(api.split_whitespace().next().unwrap_or("").to_string());
                     }
                 }
 
@@ -225,9 +223,7 @@ fn run() -> Result<()> {
     println!();
 
     if external_redirects > 0 || unattributed_redirects > 0 {
-        println!(
-            "VERDICT: REVIEW REQUIRED — external or unattributed redirections were found."
-        );
+        println!("VERDICT: REVIEW REQUIRED — external or unattributed redirections were found.");
         println!("A redirection proves interception, not malware by itself.");
     } else if incomplete > 0 {
         println!(
