@@ -1,5 +1,5 @@
 name: Windows Static and Dynamic CI
-run-name: HOOK FUCKER validation - IAT coverage - completeness tests - module attribution
+run-name: HOOK FUCKER validation - IAT coverage - completeness tests - module attribution - attribution formatting
 
 on:
   push:
