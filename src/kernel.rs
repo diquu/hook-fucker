@@ -1,5 +1,8 @@
 use anyhow::Result;
-use std::{ffi::c_void, ptr::{null, null_mut}};
+use std::{
+    ffi::c_void,
+    ptr::{null, null_mut},
+};
 
 const FILTER_AGGREGATE_BASIC_INFORMATION: u32 = 1;
 const FLTFL_AGGREGATE_INFO_IS_MINIFILTER: u32 = 1;
@@ -36,8 +39,8 @@ struct TokenPrivileges {
 }
 
 const SE_DEBUG_NAME: [u16; 17] = [
-    0x0053, 0x0065, 0x0044, 0x0065, 0x0062, 0x0075, 0x0067, 0x0050, 0x0072, 0x0069, 0x0076,
-    0x0069, 0x006c, 0x0065, 0x0067, 0x0065, 0x0000,
+    0x0053, 0x0065, 0x0044, 0x0065, 0x0062, 0x0075, 0x0067, 0x0050, 0x0072, 0x0069, 0x0076, 0x0069,
+    0x006c, 0x0065, 0x0067, 0x0065, 0x0000,
 ];
 
 #[link(name = "Advapi32")]
@@ -47,11 +50,7 @@ unsafe extern "system" {
         desired_access: u32,
         token_handle: *mut windows_sys::Win32::Foundation::HANDLE,
     ) -> i32;
-    fn LookupPrivilegeValueW(
-        system_name: *const u16,
-        name: *const u16,
-        luid: *mut Luid,
-    ) -> i32;
+    fn LookupPrivilegeValueW(system_name: *const u16, name: *const u16, luid: *mut Luid) -> i32;
     fn AdjustTokenPrivileges(
         token_handle: windows_sys::Win32::Foundation::HANDLE,
         disable_all: i32,
@@ -64,18 +63,9 @@ unsafe extern "system" {
 
 #[link(name = "Psapi")]
 unsafe extern "system" {
-    fn EnumDeviceDrivers(
-        image_bases: *mut *mut c_void,
-        image_size: u32,
-        needed: *mut u32,
-    ) -> i32;
-    fn GetDeviceDriverFileNameW(
-        image_base: *mut c_void,
-        filename: *mut u16,
-        size: u32,
-    ) -> u32;
+    fn EnumDeviceDrivers(image_bases: *mut *mut c_void, image_size: u32, needed: *mut u32) -> i32;
+    fn GetDeviceDriverFileNameW(image_base: *mut c_void, filename: *mut u16, size: u32) -> u32;
 }
-
 
 #[link(name = "FltLib")]
 unsafe extern "system" {
@@ -288,9 +278,9 @@ pub fn enumerate_loaded_drivers() -> LoadedDriverInventory {
         }
 
         let mut filename = vec![0u16; MAX_DRIVER_PATH];
-        let length = unsafe {
-            GetDeviceDriverFileNameW(base, filename.as_mut_ptr(), filename.len() as u32)
-        } as usize;
+        let length =
+            unsafe { GetDeviceDriverFileNameW(base, filename.as_mut_ptr(), filename.len() as u32) }
+                as usize;
         if length == 0 || length >= filename.len() {
             inventory.issue = Some(format!(
                 "GetDeviceDriverFileNameW could not resolve a driver image at 0x{:X}.",
