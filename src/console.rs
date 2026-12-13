@@ -629,9 +629,7 @@ pub fn print_wrapped(indent: usize, value: &str) {
                 continue;
             }
 
-            let next_width = line.chars().count()
-                + usize::from(!line.is_empty())
-                + word_width;
+            let next_width = line.chars().count() + usize::from(!line.is_empty()) + word_width;
             if !line.is_empty() && next_width > width {
                 println!("{prefix}{line}");
                 line.clear();

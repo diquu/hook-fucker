@@ -190,7 +190,8 @@ fn print_overall_verdict(results: &[artifacts::ArtifactAssessment]) {
     } else {
         (
             "NO HOOK INDICATORS",
-            "No configured hook indicators were found in the inspected artifact scopes.".to_string(),
+            "No configured hook indicators were found in the inspected artifact scopes."
+                .to_string(),
         )
     };
 
@@ -213,9 +214,7 @@ fn print_overall_verdict(results: &[artifacts::ArtifactAssessment]) {
 }
 
 #[cfg(windows)]
-fn print_process_candidates(
-    candidates: &BTreeMap<String, (BTreeSet<String>, BTreeSet<u32>)>,
-) {
+fn print_process_candidates(candidates: &BTreeMap<String, (BTreeSet<String>, BTreeSet<u32>)>) {
     console::print_section("PROCESS-LEVEL REDIRECT CANDIDATES");
     console::print_wrapped(
         4,
@@ -226,13 +225,19 @@ fn print_process_candidates(
         console::print_wrapped(4, target);
         console::print_wrapped(
             7,
-            &format!("APIs: {}", apis.iter().cloned().collect::<Vec<_>>().join(", ")),
+            &format!(
+                "APIs: {}",
+                apis.iter().cloned().collect::<Vec<_>>().join(", ")
+            ),
         );
         console::print_wrapped(
             7,
             &format!(
                 "PIDs: {}",
-                pids.iter().map(u32::to_string).collect::<Vec<_>>().join(", ")
+                pids.iter()
+                    .map(u32::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ),
         );
         println!();
@@ -247,7 +252,10 @@ fn print_static_module_clues(modules: &BTreeMap<String, BTreeSet<String>>) {
         console::print_wrapped(4, &format!("Module: {module_path}"));
         console::print_wrapped(
             7,
-            &format!("APIs: {}", apis.iter().cloned().collect::<Vec<_>>().join(", ")),
+            &format!(
+                "APIs: {}",
+                apis.iter().cloned().collect::<Vec<_>>().join(", ")
+            ),
         );
 
         match strings::extract_path_literals(module_path) {
@@ -300,10 +308,7 @@ fn print_kernel_inventory(
                     registered_by_kind
                 ),
             );
-            console::print_wrapped(
-                4,
-                &format!("Running:    {running}  ({running_by_kind})"),
-            );
+            console::print_wrapped(4, &format!("Running:    {running}  ({running_by_kind}"));
 
             if verbose {
                 for kind in ["KERNEL DRIVER", "FILESYSTEM DRIVER", "OTHER DRIVER"] {
@@ -400,11 +405,7 @@ fn print_kernel_inventory(
     );
     println!(
         "      {:<20} {:<14} {:>9} {:>10}  {}",
-        "--------------------",
-        "--------------",
-        "---------",
-        "----------",
-        "----------------"
+        "--------------------", "--------------", "---------", "----------", "----------------"
     );
 
     for filter in filters
@@ -441,12 +442,12 @@ fn print_kernel_inventory(
 }
 
 #[cfg(windows)]
-fn driver_kind_counts(
-    drivers: &[services::DriverServiceInfo],
-    running_only: bool,
-) -> String {
+fn driver_kind_counts(drivers: &[services::DriverServiceInfo], running_only: bool) -> String {
     let mut counts = BTreeMap::<&str, usize>::new();
-    for driver in drivers.iter().filter(|driver| !running_only || driver.state == "RUNNING") {
+    for driver in drivers
+        .iter()
+        .filter(|driver| !running_only || driver.state == "RUNNING")
+    {
         *counts.entry(driver.driver_kind).or_default() += 1;
     }
 
