@@ -205,6 +205,11 @@ fn run() -> Result<()> {
             "  {:<14} {:<28} {:<20} {}",
             filter.kind, filter.name, instances, altitude
         );
+        if let Some(driver) =
+            kernel::driver_for_filter(&filter.name, &loaded_driver_inventory.drivers)
+        {
+            println!("    image: {}", driver.path);
+        }
     }
     println!(
         "Inventory only: a registered/loaded driver or minifilter is not itself evidence of a hook."
