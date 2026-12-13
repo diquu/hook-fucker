@@ -33,7 +33,7 @@ The monitored API families cover file access, registry access, volume control, a
 
 BAM and USN Journal cannot be declared clean from this user-mode scan alone. Their relevant surfaces can include kernel drivers, filesystem minifilters, and kernel callbacks, which this version does not inspect. The same limitation applies to kernel SSDT/inline hooks, direct syscalls, and activity hidden below NTDLL.
 
-The current IAT comparison covers imports from the process's loaded `ntdll.dll`; it is not a complete comparison of every import from KernelBase, Advapi32, or other DLLs. WOW64 processes are not decoded by this x64 build. Protected or inaccessible processes remain unknown rather than clean.
+The current IAT comparison covers imports from the process's loaded `ntdll.dll`; it does not compare every IAT slot imported from KernelBase, Advapi32, or other DLLs. High-level KernelBase/Advapi32 entrypoints are inspected directly when their exports are available. WOW64 processes are not decoded by this x64 build. Protected or inaccessible processes remain unknown rather than clean.
 
 ## Important interpretation
 
