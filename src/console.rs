@@ -236,20 +236,18 @@ fn make_frame(time: f32, width: usize, height: usize, logo: &Logo) -> String {
                 &mut cells,
                 width,
                 height,
-                start_x as f32 + index as f32,
-                center_y,
+                (start_x as f32 + index as f32, center_y),
                 *glyph,
                 (205, 190, 255),
                 3,
             );
         }
-        if (time * 2.6) as u32 % 2 == 0 && typed < word.len() {
+        if ((time * 2.6) as u32).is_multiple_of(2) && typed < word.len() {
             put(
                 &mut cells,
                 width,
                 height,
-                start_x as f32 + typed as f32,
-                center_y,
+                (start_x as f32 + typed as f32, center_y),
                 b'_',
                 (225, 215, 255),
                 4,
@@ -281,7 +279,7 @@ fn make_frame(time: f32, width: usize, height: usize, logo: &Logo) -> String {
 
         let (x, y, glyph, mut rgb, priority) = if settled < 0.98 {
             let particle = ((pixel.seed * 10_000.0) as usize + (time * 18.0) as usize) % 6;
-            let particle_glyph = [b'.', b':', b'+', b'*', b'x', b'X'][particle];
+            let particle_glyph = b".:+*xX"[particle];
             let fade = (0.3 + settled * 0.7).min(1.0);
             (
                 moving_x,
@@ -320,13 +318,13 @@ fn make_frame(time: f32, width: usize, height: usize, logo: &Logo) -> String {
 
         let glitch_window = (1.1..3.6).contains(&time) && pixel.seed > 0.84;
         let mut final_glyph = glyph;
-        if glitch_window && ((time * 9.0 + pixel.seed * 31.0) as u32 % 3 == 0) {
+        if glitch_window && ((time * 9.0 + pixel.seed * 31.0) as u32).is_multiple_of(3) {
             let pick = (pixel.seed * GLITCH_GLYPHS.len() as f32) as usize;
             final_glyph = GLITCH_GLYPHS[pick.min(GLITCH_GLYPHS.len() - 1)];
             rgb = (175, 125, 255);
         }
 
-        put(&mut cells, width, height, x, y, final_glyph, rgb, priority);
+        put(&mut cells, width, height, (x, y), final_glyph, rgb, priority);
 
         if settled < 0.98 && time > 1.0 {
             let trail_x = target_x + (moving_x - target_x) * 0.28;
@@ -335,8 +333,7 @@ fn make_frame(time: f32, width: usize, height: usize, logo: &Logo) -> String {
                 &mut cells,
                 width,
                 height,
-                trail_x,
-                trail_y,
+                (trail_x, trail_y),
                 b'.',
                 (105, 80, 175),
                 1,
@@ -411,9 +408,8 @@ fn draw_stars(cells: &mut [Cell], width: usize, height: usize, time: f32) {
             cells,
             width,
             height,
-            x,
-            y,
-            if index % 5 == 0 { b'+' } else { b'.' },
+            (x, y),
+            if index.is_multiple_of(5) { b'+' } else { b'.' },
             (brightness / 2, brightness / 3, brightness),
             1,
         );
@@ -424,14 +420,13 @@ fn put(
     cells: &mut [Cell],
     width: usize,
     height: usize,
-    x: f32,
-    y: f32,
+    position: (f32, f32),
     glyph: u8,
     rgb: (u8, u8, u8),
     priority: u8,
 ) {
-    let x = x.round() as isize;
-    let y = y.round() as isize;
+    let x = position.0.round() as isize;
+    let y = position.1.round() as isize;
     if x < 0 || y < 0 || x as usize >= width || y as usize >= height {
         return;
     }
@@ -464,16 +459,6 @@ pub fn print_scan_header(total: usize, services: usize, version: &str) {
     println!("  HOOK FUCKER {version}");
     println!("  {total} processes  /  {services} services");
     println!();
-}
-
-pub fn print_process_header(name: &str, pid: u32) {
-    let mut stdout = io::stdout();
-    let _ = execute!(
-        stdout,
-        crossterm::style::SetForegroundColor(crossterm::style::Color::Yellow),
-        crossterm::style::Print(format!("\r\n  {name}  [{pid}]\r\n")),
-        ResetColor
-    );
 }
 
 pub fn print_section(title: &str) {
