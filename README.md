@@ -10,7 +10,7 @@ Run the executable directly:
 .\hook-fucker.exe
 ```
 
-There are no command-line options or arguments. The program starts with an animated HOOK FUCKER ASCII intro; the process scan does not begin until the intro finishes. Press any key or click in the console to skip it. The scan ends with a keypress prompt so the window stays open and the results remain visible.
+There are no command-line options or arguments. Windows displays a UAC administrator prompt when the executable starts. After elevation, an animated, multi-line HOOK FUCKER ASCII boot sequence appears; the process scan does not begin until it finishes. Press a key or click to skip the intro (mouse movement alone does not skip it). After the scan, press any key to close the console; the program reads directly from the Windows console input buffer so redirected stdin or EOF cannot silently close the results window.
 
 The tool writes findings and the scan summary to the console only. It does not generate JSON, CSV, HTML, or other report export files.
 
