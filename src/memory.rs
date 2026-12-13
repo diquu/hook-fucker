@@ -11,7 +11,9 @@ use windows_sys::Win32::{
             VirtualQueryEx, MEMORY_BASIC_INFORMATION, MEM_COMMIT, PAGE_EXECUTE, PAGE_EXECUTE_READ,
             PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY, PAGE_GUARD, PAGE_NOACCESS,
         },
-        Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ},
+        Threading::{
+            IsWow64Process, OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ,
+        },
     },
 };
 
@@ -30,6 +32,9 @@ pub struct Finding {
 #[derive(Debug, Default)]
 pub struct ScanReport {
     pub inaccessible: bool,
+    pub architecture_checked: bool,
+    pub unsupported_bitness: bool,
+    pub architecture_check_failed: bool,
     pub regions_scanned: usize,
     pub regions_truncated: usize,
     pub regions_partial: usize,
@@ -107,6 +112,17 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
 
         let handle = ProcessHandle(raw_handle);
         let mut report = ScanReport::default();
+        let mut is_wow64 = 0;
+        if IsWow64Process(handle.0, &mut is_wow64) == 0 {
+            report.architecture_check_failed = true;
+            return Ok(report);
+        }
+        report.architecture_checked = true;
+        if is_wow64 != 0 {
+            report.unsupported_bitness = true;
+            return Ok(report);
+        }
+
         let mut address = 0usize;
         let mut mbi: MEMORY_BASIC_INFORMATION = std::mem::zeroed();
         let mbi_size = std::mem::size_of::<MEMORY_BASIC_INFORMATION>();
