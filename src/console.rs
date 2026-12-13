@@ -571,6 +571,83 @@ pub fn print_error(message: &str) {
     }
 }
 
+pub fn print_subsection(title: &str) {
+    let mut stdout = io::stdout();
+    if ANSI_OUTPUT_ENABLED.load(Ordering::Relaxed) {
+        let _ = execute!(
+            stdout,
+            SetForegroundColor(Color::DarkGrey),
+            Print(format!("\\r\\n    {title}\\r\\n")),
+            ResetColor
+        );
+    } else {
+        println!("\\r\\n    {title}");
+    }
+}
+
+pub fn print_tag(label: &str) {
+    let color = match label {
+        "HOOKED" | "HOOK INDICATORS FOUND" => Color::Red,
+        "CLEAN" | "NO HOOK INDICATORS" => Color::Green,
+        _ => Color::Yellow,
+    };
+    let mut stdout = io::stdout();
+    if ANSI_OUTPUT_ENABLED.load(Ordering::Relaxed) {
+        let _ = execute!(
+            stdout,
+            SetForegroundColor(color),
+            Print(format!("[{label}]")),
+            ResetColor
+        );
+    } else {
+        let _ = write!(stdout, "[{label}]");
+    }
+    let _ = stdout.flush();
+}
+
+pub fn print_wrapped(indent: usize, value: &str) {
+    let width = terminal::size()
+        .map(|(columns, _)| usize::from(columns))
+        .unwrap_or(100)
+        .saturating_sub(indent)
+        .max(24);
+    let prefix = " ".repeat(indent);
+
+    for paragraph in value.lines() {
+        let mut line = String::new();
+        for word in paragraph.split_whitespace() {
+            let word_width = word.chars().count();
+            if word_width > width {
+                if !line.is_empty() {
+                    println!("{prefix}{line}");
+                    line.clear();
+                }
+                let characters: Vec<char> = word.chars().collect();
+                for chunk in characters.chunks(width) {
+                    println!("{prefix}{}", chunk.iter().collect::<String>());
+                }
+                continue;
+            }
+
+            let next_width = line.chars().count()
+                + usize::from(!line.is_empty())
+                + word_width;
+            if !line.is_empty() && next_width > width {
+                println!("{prefix}{line}");
+                line.clear();
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+
+        if !line.is_empty() {
+            println!("{prefix}{line}");
+        }
+    }
+}
+
 pub struct ProgressBar {
     total: usize,
 }

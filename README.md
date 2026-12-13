@@ -45,7 +45,7 @@ The scanner inventories kernel-driver services and Filter Manager filters, inclu
 
 A process-level redirect candidate is reported separately and is not automatically an artifact hook. App-local redirects into the process executable are excluded from the artifact verdict; known Windows forwarding paths are also filtered. A service being stopped does not mean its artifact is clean. A loaded module or an API redirection is not automatically malicious. Legitimate security, compatibility, sandboxing, accessibility, and instrumentation software can install hooks. Review the target module, its path, signature, process owner, and API affected before drawing a conclusion.
 
-The default report keeps the kernel inventory compact. Use `hook-fucker.exe --verbose` to print every running driver service and every resolved loaded-driver image path; `--help` lists the available options.
+The default report presents a compact artifact summary, a single overall verdict, and grouped kernel inventory tables. It omits per-process scan counters. Use `hook-fucker.exe --verbose` to print running driver-service details, all resolved loaded-driver image paths, inactive filters, and full filter image paths; `--help` lists the available options.
 
 This is a focused user-mode hook inspection tool, not a complete malware scanner or a complete forensic integrity verifier.
 
