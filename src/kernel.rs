@@ -1,13 +1,78 @@
 use anyhow::Result;
-use std::{ffi::c_void, ptr::null_mut};
+use std::{ffi::c_void, ptr::{null, null_mut}};
 
 const FILTER_AGGREGATE_BASIC_INFORMATION: u32 = 1;
 const FLTFL_AGGREGATE_INFO_IS_MINIFILTER: u32 = 1;
 const FLTFL_AGGREGATE_INFO_IS_LEGACYFILTER: u32 = 2;
 const HRESULT_S_OK: i32 = 0;
 const HRESULT_NO_MORE_ITEMS: i32 = 0x8007_0103u32 as i32;
+const MAX_DRIVER_PATH: usize = 32 * 1024;
 const MAX_FILTER_BUFFER: usize = 64 * 1024;
 const MAX_FILTER_COUNT: usize = 2048;
+const TOKEN_QUERY: u32 = 0x0008;
+const TOKEN_ADJUST_PRIVILEGES: u32 = 0x0020;
+const SE_PRIVILEGE_ENABLED: u32 = 0x0002;
+const ERROR_NOT_ALL_ASSIGNED: u32 = 1300;
+
+#[repr(C)]
+struct Luid {
+    low_part: u32,
+    high_part: i32,
+}
+
+#[repr(C)]
+struct LuidAndAttributes {
+    luid: Luid,
+    attributes: u32,
+}
+
+#[repr(C)]
+struct TokenPrivileges {
+    privilege_count: u32,
+    privileges: [LuidAndAttributes; 1],
+}
+
+const SE_DEBUG_NAME: [u16; 17] = [
+    0x0053, 0x0065, 0x0044, 0x0065, 0x0062, 0x0075, 0x0067, 0x0050, 0x0072, 0x0069, 0x0076,
+    0x0069, 0x006c, 0x0065, 0x0067, 0x0065, 0x0000,
+];
+
+#[link(name = "Advapi32")]
+unsafe extern "system" {
+    fn OpenProcessToken(
+        process_handle: windows_sys::Win32::Foundation::HANDLE,
+        desired_access: u32,
+        token_handle: *mut windows_sys::Win32::Foundation::HANDLE,
+    ) -> i32;
+    fn LookupPrivilegeValueW(
+        system_name: *const u16,
+        name: *const u16,
+        luid: *mut Luid,
+    ) -> i32;
+    fn AdjustTokenPrivileges(
+        token_handle: windows_sys::Win32::Foundation::HANDLE,
+        disable_all: i32,
+        new_state: *const TokenPrivileges,
+        buffer_length: u32,
+        previous_state: *mut TokenPrivileges,
+        return_length: *mut u32,
+    ) -> i32;
+}
+
+#[link(name = "Psapi")]
+unsafe extern "system" {
+    fn EnumDeviceDrivers(
+        image_bases: *mut *mut c_void,
+        image_size: u32,
+        needed: *mut u32,
+    ) -> i32;
+    fn GetDeviceDriverFileNameW(
+        image_base: *mut c_void,
+        filename: *mut u16,
+        size: u32,
+    ) -> u32;
+}
+
 
 #[link(name = "FltLib")]
 unsafe extern "system" {
@@ -28,6 +93,19 @@ unsafe extern "system" {
     ) -> i32;
 
     fn FilterFindClose(search_handle: *mut c_void) -> i32;
+}
+
+#[derive(Clone, Debug)]
+pub struct LoadedDriver {
+    pub path: String,
+    pub base: usize,
+}
+
+#[derive(Debug, Default)]
+pub struct LoadedDriverInventory {
+    pub drivers: Vec<LoadedDriver>,
+    pub complete: bool,
+    pub issue: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -55,6 +133,141 @@ impl Drop for FilterSearch {
             }
         }
     }
+}
+
+fn enable_debug_privilege() -> Result<()> {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, GetLastError, HANDLE},
+        System::Threading::GetCurrentProcess,
+    };
+
+    unsafe {
+        let mut token: HANDLE = null_mut();
+        if OpenProcessToken(
+            GetCurrentProcess(),
+            TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
+            &mut token,
+        ) == 0
+        {
+            return Err(anyhow::anyhow!(
+                "OpenProcessToken failed with Windows error {}",
+                GetLastError()
+            ));
+        }
+
+        let result = (|| {
+            let mut luid = Luid {
+                low_part: 0,
+                high_part: 0,
+            };
+            if LookupPrivilegeValueW(null(), SE_DEBUG_NAME.as_ptr(), &mut luid) == 0 {
+                return Err(anyhow::anyhow!(
+                    "LookupPrivilegeValueW(SeDebugPrivilege) failed with Windows error {}",
+                    GetLastError()
+                ));
+            }
+
+            let privileges = TokenPrivileges {
+                privilege_count: 1,
+                privileges: [LuidAndAttributes {
+                    luid,
+                    attributes: SE_PRIVILEGE_ENABLED,
+                }],
+            };
+
+            if AdjustTokenPrivileges(
+                token,
+                0,
+                &privileges,
+                std::mem::size_of::<TokenPrivileges>() as u32,
+                null_mut(),
+                null_mut(),
+            ) == 0
+            {
+                return Err(anyhow::anyhow!(
+                    "AdjustTokenPrivileges failed with Windows error {}",
+                    GetLastError()
+                ));
+            }
+
+            let error = GetLastError();
+            if error == ERROR_NOT_ALL_ASSIGNED {
+                return Err(anyhow::anyhow!(
+                    "The current administrator token does not contain SeDebugPrivilege."
+                ));
+            }
+            Ok(())
+        })();
+
+        let _ = CloseHandle(token);
+        result
+    }
+}
+
+pub fn enumerate_loaded_drivers() -> LoadedDriverInventory {
+    let mut inventory = LoadedDriverInventory::default();
+
+    if let Err(error) = enable_debug_privilege() {
+        inventory.issue = Some(format!("{error:#}"));
+        return inventory;
+    }
+
+    let mut bytes_needed = 0u32;
+    let first_ok = unsafe { EnumDeviceDrivers(null_mut(), 0, &mut bytes_needed) };
+    if bytes_needed == 0 {
+        inventory.issue = Some(format!(
+            "EnumDeviceDrivers did not report a buffer size (success={first_ok})."
+        ));
+        return inventory;
+    }
+
+    let pointer_size = std::mem::size_of::<*mut c_void>();
+    let count = (bytes_needed as usize).div_ceil(pointer_size);
+    let mut bases = vec![null_mut(); count];
+    let buffer_size = (bases.len() * pointer_size) as u32;
+    if unsafe { EnumDeviceDrivers(bases.as_mut_ptr(), buffer_size, &mut bytes_needed) } == 0 {
+        use windows_sys::Win32::Foundation::GetLastError;
+        inventory.issue = Some(format!(
+            "EnumDeviceDrivers failed with Windows error {}.",
+            unsafe { GetLastError() }
+        ));
+        return inventory;
+    }
+
+    let returned = (bytes_needed as usize / pointer_size).min(bases.len());
+    for base in bases.into_iter().take(returned) {
+        if base.is_null() {
+            inventory.issue = Some(
+                "EnumDeviceDrivers returned null image bases despite SeDebugPrivilege.".to_string(),
+            );
+            continue;
+        }
+
+        let mut filename = vec![0u16; MAX_DRIVER_PATH];
+        let length = unsafe {
+            GetDeviceDriverFileNameW(base, filename.as_mut_ptr(), filename.len() as u32)
+        } as usize;
+        if length == 0 || length >= filename.len() {
+            inventory.issue = Some(format!(
+                "GetDeviceDriverFileNameW could not resolve a driver image at 0x{:X}.",
+                base as usize
+            ));
+            continue;
+        }
+
+        inventory.drivers.push(LoadedDriver {
+            path: String::from_utf16_lossy(&filename[..length]),
+            base: base as usize,
+        });
+    }
+
+    inventory.drivers.sort_by(|left, right| {
+        left.path
+            .to_ascii_lowercase()
+            .cmp(&right.path.to_ascii_lowercase())
+    });
+    inventory.complete = inventory.issue.is_none();
+    inventory
 }
 
 fn read_u16(data: &[u8], offset: usize) -> Option<u16> {
