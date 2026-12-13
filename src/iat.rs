@@ -95,6 +95,7 @@ pub struct LoadedModule {
 pub struct IatFinding {
     pub slot: usize,
     pub api: &'static str,
+    pub source_library: String,
     pub target: u64,
     pub source_module: String,
 }
@@ -350,7 +351,7 @@ fn inspect_module(
     handle: HANDLE,
     image: Pe64,
     source_module: &str,
-    expected: &[(&'static str, usize)],
+    expected: &[ApiExport],
 ) -> Result<Vec<IatFinding>, &'static str> {
     let mut findings = Vec::new();
     if image.import_rva == 0 && image.import_size == 0 {
@@ -390,11 +391,14 @@ fn inspect_module(
 
         let dll_name = remote_string_at_rva(handle, image, name_rva)
             .ok_or("Importing module name could not be read.")?;
-        if !dll_name.eq_ignore_ascii_case("ntdll.dll") {
+        let has_expected_exports = expected
+            .iter()
+            .any(|api| api.library.eq_ignore_ascii_case(&dll_name));
+        if !has_expected_exports {
             continue;
         }
         if original_thunk == 0 {
-            return Err("ntdll import descriptor has no original lookup table.");
+            return Err("Configured API import has no original lookup table.");
         }
 
         let mut thunk_terminated = false;
@@ -420,19 +424,20 @@ fn inspect_module(
                 .ok_or("Import name RVA overflowed.")?;
             let function_name = remote_string_at_rva(handle, image, name_rva)
                 .ok_or("Imported function name could not be read.")?;
-            let Some((api, expected_address)) =
-                expected.iter().find(|(api, _)| *api == function_name)
-            else {
+            let Some(api) = expected.iter().find(|api| {
+                api.library.eq_ignore_ascii_case(&dll_name) && api.name == function_name
+            }) else {
                 continue;
             };
 
             let slot = table_entry_address(image, first_thunk, thunk_index, 8)
                 .ok_or("IAT slot exceeds the PE image.")?;
             let actual = remote_u64(handle, slot).ok_or("IAT slot could not be read.")?;
-            if actual != *expected_address as u64 {
+            if actual != api.address as u64 {
                 findings.push(IatFinding {
                     slot,
-                    api,
+                    api: api.name,
+                    source_library: api.library.clone(),
                     target: actual,
                     source_module: source_module.to_string(),
                 });
@@ -440,7 +445,7 @@ fn inspect_module(
         }
 
         if !thunk_terminated {
-            return Err("ntdll import lookup table did not terminate within its safety limit.");
+            return Err("Configured API import lookup table did not terminate within its safety limit.");
         }
     }
 
@@ -590,8 +595,9 @@ pub fn scan_process(handle: HANDLE, pid: u32) -> IatScanReport {
         return report;
     }
 
+    let expected_imports = report.api_exports.clone();
     for (module, image) in parsed_modules {
-        match inspect_module(handle, image, &module.name, &expected) {
+        match inspect_module(handle, image, &module.name, &expected_imports) {
             Ok(findings) => report.findings.extend(findings),
             Err(_) => report.modules_import_incomplete += 1,
         }
