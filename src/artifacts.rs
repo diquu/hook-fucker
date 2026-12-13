@@ -35,6 +35,7 @@ pub struct ArtifactAssessment {
 enum Target {
     Service(&'static [&'static str]),
     Process(&'static [&'static str]),
+    ServiceOrProcess(&'static [&'static str], &'static [&'static str]),
     AllProcesses,
 }
 
@@ -237,7 +238,10 @@ const PROFILES: &[Profile] = &[
     },
     Profile {
         name: "AMCACHE",
-        target: Target::Service(&["InventorySvc", "AeLookupSvc", "PcaSvc"]),
+        target: Target::ServiceOrProcess(
+            &["InventorySvc", "AeLookupSvc"],
+            &["CompatTelRunner.exe"],
+        ),
         apis: AMCACHE_APIS,
         kernel_visibility_required: false,
     },
@@ -319,6 +323,34 @@ fn assess_one(
             }
             !target_processes.is_empty()
         }
+        Target::ServiceOrProcess(service_names, process_names) => {
+            if service_inventory_available {
+                for service in services.iter().filter(|service| {
+                    service_names
+                        .iter()
+                        .any(|name| service.name.eq_ignore_ascii_case(name))
+                        && service.state == "RUNNING"
+                }) {
+                    if let Some(process) = processes.iter().find(|p| p.pid == service.pid) {
+                        if !target_processes.iter().any(|p| p.pid == process.pid) {
+                            target_processes.push(process);
+                        }
+                    }
+                }
+            }
+
+            for process in processes.iter().filter(|process| {
+                process_names
+                    .iter()
+                    .any(|name| process.name.eq_ignore_ascii_case(name))
+            }) {
+                if !target_processes.iter().any(|existing| existing.pid == process.pid) {
+                    target_processes.push(process);
+                }
+            }
+
+            service_inventory_available && !target_processes.is_empty()
+        }
         Target::AllProcesses => {
             target_processes.extend(processes.iter());
             !target_processes.is_empty()
@@ -357,6 +389,48 @@ fn assess_one(
 
             if mapped.is_empty() {
                 format!("{} (not running or no process ID)", names.join(", "))
+            } else {
+                mapped.join("; ")
+            }
+        }
+        Target::ServiceOrProcess(service_names, process_names) => {
+            let mut mapped: Vec<String> = services
+                .iter()
+                .filter(|service| {
+                    service_names
+                        .iter()
+                        .any(|name| service.name.eq_ignore_ascii_case(name))
+                })
+                .map(|service| {
+                    let host = processes
+                        .iter()
+                        .find(|process| process.pid == service.pid)
+                        .map(|process| process.name.as_str())
+                        .unwrap_or("host not in process snapshot");
+                    format!(
+                        "{} [{}] -> {} PID {}",
+                        service.name, service.state, host, service.pid
+                    )
+                })
+                .collect();
+
+            mapped.extend(
+                processes
+                    .iter()
+                    .filter(|process| {
+                        process_names
+                            .iter()
+                            .any(|name| process.name.eq_ignore_ascii_case(name))
+                    })
+                    .map(|process| format!("{} PID {}", process.name, process.pid)),
+            );
+
+            if mapped.is_empty() {
+                format!(
+                    "{} service(s), {} process(es) (not active or unavailable)",
+                    service_names.join("/"),
+                    process_names.join("/")
+                )
             } else {
                 mapped.join("; ")
             }
@@ -439,7 +513,12 @@ fn assess_one(
         ArtifactStatus::Unknown => {
             let reason = if profile.kernel_visibility_required {
                 "Kernel driver, callback, or filesystem-filter visibility is not covered by this user-mode scan."
-            } else if !service_inventory_available && matches!(profile.target, Target::Service(_)) {
+            } else if !service_inventory_available
+                && matches!(
+                    profile.target,
+                    Target::Service(_) | Target::ServiceOrProcess(_, _)
+                )
+            {
                 "Windows service inventory is unavailable."
             } else if !target_known {
                 "The mapped service or process is not available in this snapshot."
