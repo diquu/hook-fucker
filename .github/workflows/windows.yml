@@ -25,6 +25,20 @@ jobs:
         run: cargo check --all-targets
       - name: Release build
         run: cargo build --release
+      - name: Verify administrator UAC manifest
+        shell: pwsh
+        run: |
+          $sdkRoot = Join-Path $env:ProgramFiles(x86) "Windows Kits\10\bin"
+          $mt = Get-ChildItem -Path $sdkRoot -Filter mt.exe -Recurse | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $mt) { throw "Windows SDK mt.exe was not found." }
+          $manifestPath = Join-Path $env:RUNNER_TEMP "hook-fucker.manifest"
+          & $mt.FullName -nologo "-inputresource:target/release/hook-fucker.exe;#1" "-out:$manifestPath"
+          if ($LASTEXITCODE -ne 0) { throw "Unable to extract the executable manifest." }
+          [xml]$manifest = Get-Content $manifestPath -Raw
+          $levelNode = $manifest.SelectSingleNode("//*[local-name()='requestedExecutionLevel']")
+          if (-not $levelNode -or $levelNode.GetAttribute("level") -ne "requireAdministrator") {
+            throw "The executable does not request requireAdministrator."
+          }
       - name: Unit tests
         run: cargo test --lib -- --test-threads=1
       - name: Dynamic process integration suite (50 cases)
