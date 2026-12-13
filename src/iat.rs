@@ -1,10 +1,11 @@
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE},
-    System::{
-        Diagnostics::{Debug::ReadProcessMemory, ToolHelp::{
+    System::Diagnostics::{
+        Debug::ReadProcessMemory,
+        ToolHelp::{
             CreateToolhelp32Snapshot, Module32FirstW, Module32NextW, MODULEENTRY32W,
             TH32CS_SNAPMODULE, TH32CS_SNAPMODULE32,
-        }},
+        },
     },
 };
 
@@ -293,8 +294,7 @@ fn inspect_module(
         }
 
         for thunk_index in 0..MAX_IMPORTS {
-            let Some(lookup_address) =
-                table_entry_address(image, original_thunk, thunk_index, 8)
+            let Some(lookup_address) = table_entry_address(image, original_thunk, thunk_index, 8)
             else {
                 break;
             };
@@ -308,7 +308,9 @@ fn inspect_module(
                 continue;
             }
 
-            let Some(name_rva) = u32::try_from(thunk).ok().and_then(|value| value.checked_add(2))
+            let Some(name_rva) = u32::try_from(thunk)
+                .ok()
+                .and_then(|value| value.checked_add(2))
             else {
                 continue;
             };
@@ -346,9 +348,8 @@ impl Drop for ModuleSnapshot {
 }
 
 pub fn scan_process(handle: HANDLE, pid: u32) -> Vec<IatFinding> {
-    let raw_snapshot = unsafe {
-        CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid)
-    };
+    let raw_snapshot =
+        unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid) };
     if raw_snapshot == INVALID_HANDLE_VALUE {
         return Vec::new();
     }
