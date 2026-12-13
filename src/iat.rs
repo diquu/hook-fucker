@@ -10,6 +10,8 @@ use windows_sys::Win32::{
 
 const MAX_IMPORTS: usize = 65_536;
 const MAX_NAMES: usize = 65_536;
+const MAX_REMOTE_STRING: usize = 260;
+const MAX_IMAGE_SIZE: usize = 1024 * 1024 * 1024;
 
 #[derive(Debug)]
 pub struct IatFinding {
@@ -18,9 +20,10 @@ pub struct IatFinding {
 }
 
 fn read_remote(handle: HANDLE, address: usize, len: usize) -> Option<Vec<u8>> {
-    if address == 0 || len == 0 || len > 4096 {
+    if address == 0 || len == 0 || len > 1024 * 1024 {
         return None;
     }
+
     let mut data = vec![0u8; len];
     let mut read = 0usize;
     let ok = unsafe {
@@ -32,19 +35,27 @@ fn read_remote(handle: HANDLE, address: usize, len: usize) -> Option<Vec<u8>> {
             &mut read,
         )
     };
+
     (ok != 0 && read == len).then_some(data)
 }
 
 fn u16_at(data: &[u8], offset: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(data.get(offset..offset + 2)?.try_into().ok()?))
+    let end = offset.checked_add(2)?;
+    Some(u16::from_le_bytes(data.get(offset..end)?.try_into().ok()?))
 }
 
 fn u32_at(data: &[u8], offset: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(data.get(offset..offset + 4)?.try_into().ok()?))
+    let end = offset.checked_add(4)?;
+    Some(u32::from_le_bytes(data.get(offset..end)?.try_into().ok()?))
 }
 
 fn u64_at(data: &[u8], offset: usize) -> Option<u64> {
-    Some(u64::from_le_bytes(data.get(offset..offset + 8)?.try_into().ok()?))
+    let end = offset.checked_add(8)?;
+    Some(u64::from_le_bytes(data.get(offset..end)?.try_into().ok()?))
+}
+
+fn remote_u16(handle: HANDLE, address: usize) -> Option<u16> {
+    u16_at(&read_remote(handle, address, 2)?, 0)
 }
 
 fn remote_u32(handle: HANDLE, address: usize) -> Option<u32> {
@@ -55,19 +66,75 @@ fn remote_u64(handle: HANDLE, address: usize) -> Option<u64> {
     u64_at(&read_remote(handle, address, 8)?, 0)
 }
 
-fn remote_string(handle: HANDLE, address: usize) -> Option<String> {
-    let bytes = read_remote(handle, address, 260)?;
-    let end = bytes.iter().position(|b| *b == 0)?;
-    Some(String::from_utf8_lossy(&bytes[..end]).into_owned())
-}
-
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Pe64 {
     base: usize,
     image_size: usize,
     import_rva: u32,
     import_size: u32,
     export_rva: u32,
+    export_size: u32,
+}
+
+fn image_address(image: Pe64, rva: u32, len: usize) -> Option<usize> {
+    let start = usize::try_from(rva).ok()?;
+    let end = start.checked_add(len)?;
+    if end > image.image_size {
+        return None;
+    }
+    image.base.checked_add(start)
+}
+
+fn table_entry_address(
+    image: Pe64,
+    table_rva: u32,
+    index: usize,
+    entry_size: usize,
+) -> Option<usize> {
+    let offset = index.checked_mul(entry_size)?;
+    let rva = usize::try_from(table_rva).ok()?.checked_add(offset)?;
+    let rva = u32::try_from(rva).ok()?;
+    image_address(image, rva, entry_size)
+}
+
+fn remote_string_at_rva(handle: HANDLE, image: Pe64, rva: u32) -> Option<String> {
+    let start = usize::try_from(rva).ok()?;
+    let remaining = image.image_size.checked_sub(start)?;
+    let limit = remaining.min(MAX_REMOTE_STRING);
+    if limit == 0 {
+        return None;
+    }
+
+    let mut output = Vec::new();
+    let mut offset = 0usize;
+
+    while offset < limit {
+        let chunk_len = (limit - offset).min(64);
+        let address = image.base.checked_add(start)?.checked_add(offset)?;
+
+        if let Some(chunk) = read_remote(handle, address, chunk_len) {
+            if let Some(end) = chunk.iter().position(|byte| *byte == 0) {
+                output.extend_from_slice(&chunk[..end]);
+                return Some(String::from_utf8_lossy(&output).into_owned());
+            }
+            output.extend_from_slice(&chunk);
+            offset = offset.checked_add(chunk_len)?;
+            continue;
+        }
+
+        // A string can end immediately before an unreadable page boundary.
+        for index in 0..chunk_len {
+            let byte_address = address.checked_add(index)?;
+            let byte = read_remote(handle, byte_address, 1)?.first().copied()?;
+            if byte == 0 {
+                return Some(String::from_utf8_lossy(&output).into_owned());
+            }
+            output.push(byte);
+        }
+        offset = offset.checked_add(chunk_len)?;
+    }
+
+    None
 }
 
 fn pe64(handle: HANDLE, base: usize) -> Option<Pe64> {
@@ -75,137 +142,311 @@ fn pe64(handle: HANDLE, base: usize) -> Option<Pe64> {
     if u16_at(&headers, 0)? != 0x5A4D {
         return None;
     }
-    let nt = u32_at(&headers, 0x3C)? as usize;
+
+    let nt = usize::try_from(u32_at(&headers, 0x3C)?).ok()?;
     if u32_at(&headers, nt)? != 0x0000_4550 {
         return None;
     }
+
+    let section_count = u16_at(&headers, nt.checked_add(6)?)? as usize;
+    if section_count == 0 || section_count > 96 {
+        return None;
+    }
+
+    let optional_size = u16_at(&headers, nt.checked_add(20)?)? as usize;
     let optional = nt.checked_add(24)?;
+    let optional_end = optional.checked_add(optional_size)?;
+    if optional_size < 240 || optional_end > headers.len() {
+        return None;
+    }
     if u16_at(&headers, optional)? != 0x20B {
         return None;
     }
-    let image_size = u32_at(&headers, optional + 56)? as usize;
-    let export_rva = u32_at(&headers, optional + 112)?;
-    let import_rva = u32_at(&headers, optional + 120)?;
-    let import_size = u32_at(&headers, optional + 124)?;
-    if image_size == 0 {
+
+    let image_size = usize::try_from(u32_at(&headers, optional.checked_add(56)?)?).ok()?;
+    if image_size < optional_end || image_size > MAX_IMAGE_SIZE {
         return None;
     }
-    Some(Pe64 { base, image_size, import_rva, import_size, export_rva })
+    base.checked_add(image_size)?;
+
+    let directory_count = u32_at(&headers, optional.checked_add(108)?)?;
+    let (export_rva, export_size) = if directory_count >= 1 {
+        (
+            u32_at(&headers, optional.checked_add(112)?)?,
+            u32_at(&headers, optional.checked_add(116)?)?,
+        )
+    } else {
+        (0, 0)
+    };
+    let (import_rva, import_size) = if directory_count >= 2 {
+        (
+            u32_at(&headers, optional.checked_add(120)?)?,
+            u32_at(&headers, optional.checked_add(124)?)?,
+        )
+    } else {
+        (0, 0)
+    };
+
+    Some(Pe64 {
+        base,
+        image_size,
+        import_rva,
+        import_size,
+        export_rva,
+        export_size,
+    })
 }
 
 fn find_export(handle: HANDLE, image: Pe64, wanted: &str) -> Option<u32> {
-    if image.export_rva == 0 {
+    if image.export_rva == 0 || image.export_size < 40 {
         return None;
     }
-    let directory = read_remote(handle, image.base + image.export_rva as usize, 40)?;
-    let count = (u32_at(&directory, 24)? as usize).min(MAX_NAMES);
-    let functions = u32_at(&directory, 28)? as usize;
-    let names = u32_at(&directory, 32)? as usize;
-    let ordinals = u32_at(&directory, 36)? as usize;
 
-    for index in 0..count {
-        let name_rva = remote_u32(handle, image.base + names + index * 4)? as usize;
-        let name = remote_string(handle, image.base + name_rva)?;
-        if name == wanted {
-            let ordinal = u16_at(&read_remote(handle, image.base + ordinals + index * 2, 2)?, 0)? as usize;
-            return remote_u32(handle, image.base + functions + ordinal * 4);
+    let directory_address = image_address(image, image.export_rva, 40)?;
+    let directory = read_remote(handle, directory_address, 40)?;
+    let function_count = (u32_at(&directory, 20)? as usize).min(MAX_NAMES);
+    let name_count = (u32_at(&directory, 24)? as usize).min(MAX_NAMES);
+    let functions_rva = u32_at(&directory, 28)?;
+    let names_rva = u32_at(&directory, 32)?;
+    let ordinals_rva = u32_at(&directory, 36)?;
+
+    for index in 0..name_count {
+        let name_entry = table_entry_address(image, names_rva, index, 4)?;
+        let name_rva = remote_u32(handle, name_entry)?;
+        let name = remote_string_at_rva(handle, image, name_rva)?;
+        if name != wanted {
+            continue;
         }
+
+        let ordinal_entry = table_entry_address(image, ordinals_rva, index, 2)?;
+        let ordinal = remote_u16(handle, ordinal_entry)? as usize;
+        if ordinal >= function_count {
+            return None;
+        }
+
+        let function_entry = table_entry_address(image, functions_rva, ordinal, 4)?;
+        let function_rva = remote_u32(handle, function_entry)?;
+        let export_end = image.export_rva.checked_add(image.export_size)?;
+        if function_rva == 0 || (function_rva >= image.export_rva && function_rva < export_end) {
+            // Forwarded exports need their own resolver; do not misclassify them as direct RVAs.
+            return None;
+        }
+
+        image_address(image, function_rva, 1)?;
+        return Some(function_rva);
     }
+
     None
 }
 
-fn inspect_module(handle: HANDLE, module_base: usize, expected: &[(&'static str, usize)]) -> Vec<IatFinding> {
+fn inspect_module(
+    handle: HANDLE,
+    module_base: usize,
+    expected: &[(&'static str, usize)],
+) -> Vec<IatFinding> {
     let mut findings = Vec::new();
-    let Some(image) = pe64(handle, module_base) else { return findings };
+    let Some(image) = pe64(handle, module_base) else {
+        return findings;
+    };
     if image.import_rva == 0 || image.import_size < 20 {
+        return findings;
+    }
+
+    let Some(import_end) = image.import_rva.checked_add(image.import_size) else {
+        return findings;
+    };
+    if usize::try_from(import_end).unwrap_or(usize::MAX) > image.image_size {
         return findings;
     }
 
     let descriptor_count = (image.import_size as usize / 20).min(MAX_IMPORTS);
     for index in 0..descriptor_count {
-        let descriptor_address = image.base + image.import_rva as usize + index * 20;
-        let Some(descriptor) = read_remote(handle, descriptor_address, 20) else { break };
-        let Some(original_thunk) = u32_at(&descriptor, 0) else { break };
-        let Some(name_rva) = u32_at(&descriptor, 12) else { break };
-        let Some(first_thunk) = u32_at(&descriptor, 16) else { break };
+        let Some(descriptor_address) = table_entry_address(image, image.import_rva, index, 20)
+        else {
+            break;
+        };
+        let Some(descriptor) = read_remote(handle, descriptor_address, 20) else {
+            break;
+        };
+        let Some(original_thunk) = u32_at(&descriptor, 0) else {
+            break;
+        };
+        let Some(name_rva) = u32_at(&descriptor, 12) else {
+            break;
+        };
+        let Some(first_thunk) = u32_at(&descriptor, 16) else {
+            break;
+        };
+
         if original_thunk == 0 && name_rva == 0 && first_thunk == 0 {
             break;
         }
         if name_rva == 0 || first_thunk == 0 {
             continue;
         }
-        let Some(dll_name) = remote_string(handle, image.base + name_rva as usize) else { continue };
-        if !dll_name.eq_ignore_ascii_case("ntdll.dll") {
-            continue;
-        }
 
-        // Without OriginalFirstThunk the resolved IAT no longer contains import names.
-        if original_thunk == 0 {
+        let Some(dll_name) = remote_string_at_rva(handle, image, name_rva) else {
+            continue;
+        };
+        if !dll_name.eq_ignore_ascii_case("ntdll.dll") || original_thunk == 0 {
             continue;
         }
 
         for thunk_index in 0..MAX_IMPORTS {
-            let lookup = image.base + original_thunk as usize + thunk_index * 8;
-            let Some(thunk) = remote_u64(handle, lookup) else { break };
+            let Some(lookup_address) =
+                table_entry_address(image, original_thunk, thunk_index, 8)
+            else {
+                break;
+            };
+            let Some(thunk) = remote_u64(handle, lookup_address) else {
+                break;
+            };
             if thunk == 0 {
                 break;
             }
             if thunk & (1u64 << 63) != 0 || thunk > u32::MAX as u64 {
                 continue;
             }
-            let name_address = image.base + thunk as usize + 2;
-            let Some(function_name) = remote_string(handle, name_address) else { continue };
-            let Some((api, expected_address)) = expected.iter().find(|(api, _)| *api == function_name) else { continue; };
 
-            let slot = image.base + first_thunk as usize + thunk_index * 8;
+            let Some(name_rva) = u32::try_from(thunk).ok().and_then(|value| value.checked_add(2))
+            else {
+                continue;
+            };
+            let Some(function_name) = remote_string_at_rva(handle, image, name_rva) else {
+                continue;
+            };
+            let Some((api, expected_address)) =
+                expected.iter().find(|(api, _)| *api == function_name)
+            else {
+                continue;
+            };
+
+            let Some(slot) = table_entry_address(image, first_thunk, thunk_index, 8) else {
+                break;
+            };
             if let Some(actual) = remote_u64(handle, slot) {
-                if actual as usize != *expected_address {
-                    findings.push(IatFinding { slot, api: *api });
+                if actual != *expected_address as u64 {
+                    findings.push(IatFinding { slot, api });
                 }
             }
         }
     }
+
     findings
 }
 
+struct ModuleSnapshot(HANDLE);
+
+impl Drop for ModuleSnapshot {
+    fn drop(&mut self) {
+        unsafe {
+            CloseHandle(self.0);
+        }
+    }
+}
+
 pub fn scan_process(handle: HANDLE, pid: u32) -> Vec<IatFinding> {
-    let snapshot = unsafe {
+    let raw_snapshot = unsafe {
         CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid)
     };
-    if snapshot == INVALID_HANDLE_VALUE {
+    if raw_snapshot == INVALID_HANDLE_VALUE {
         return Vec::new();
     }
+    let snapshot = ModuleSnapshot(raw_snapshot);
 
     let mut modules = Vec::new();
     let mut entry: MODULEENTRY32W = unsafe { std::mem::zeroed() };
     entry.dwSize = std::mem::size_of::<MODULEENTRY32W>() as u32;
+
     unsafe {
-        if Module32FirstW(snapshot, &mut entry) != 0 {
+        if Module32FirstW(snapshot.0, &mut entry) != 0 {
             loop {
-                let end = entry.szModule.iter().position(|c| *c == 0).unwrap_or(entry.szModule.len());
+                let end = entry
+                    .szModule
+                    .iter()
+                    .position(|character| *character == 0)
+                    .unwrap_or(entry.szModule.len());
                 let name = String::from_utf16_lossy(&entry.szModule[..end]);
                 modules.push((name, entry.modBaseAddr as usize));
-                if Module32NextW(snapshot, &mut entry) == 0 {
+
+                if Module32NextW(snapshot.0, &mut entry) == 0 {
                     break;
                 }
             }
         }
-        CloseHandle(snapshot);
     }
 
-    let Some((_, ntdll_base)) = modules.iter().find(|(name, _)| name.eq_ignore_ascii_case("ntdll.dll")) else {
+    let Some((_, ntdll_base)) = modules
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("ntdll.dll"))
+    else {
         return Vec::new();
     };
-    let Some(ntdll) = pe64(handle, *ntdll_base) else { return Vec::new() };
-    let apis: &[&'static str] = &["NtCreateFile", "NtOpenFile", "NtQueryAttributesFile", "NtQueryDirectoryFile", "NtReadFile", "NtWriteFile"];
-    let expected: Vec<(&'static str, usize)> = apis.iter().filter_map(|api| {
-        find_export(handle, ntdll, api).map(|rva| (*api, ntdll.base + rva as usize))
-    }).collect();
-    if expected.is_empty() { return Vec::new(); }
+    let Some(ntdll) = pe64(handle, *ntdll_base) else {
+        return Vec::new();
+    };
+
+    let apis: &[&'static str] = &[
+        "NtCreateFile",
+        "NtOpenFile",
+        "NtQueryAttributesFile",
+        "NtQueryDirectoryFile",
+        "NtReadFile",
+        "NtWriteFile",
+    ];
+    let expected: Vec<(&'static str, usize)> = apis
+        .iter()
+        .filter_map(|api| {
+            find_export(handle, ntdll, api)
+                .and_then(|rva| ntdll.base.checked_add(rva as usize))
+                .map(|address| (*api, address))
+        })
+        .collect();
+    if expected.is_empty() {
+        return Vec::new();
+    }
 
     let mut findings = Vec::new();
     for (_, base) in modules {
         findings.extend(inspect_module(handle, base, &expected));
     }
     findings
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_image() -> Pe64 {
+        Pe64 {
+            base: 0x1000,
+            image_size: 0x2000,
+            import_rva: 0x400,
+            import_size: 0x200,
+            export_rva: 0x800,
+            export_size: 0x100,
+        }
+    }
+
+    #[test]
+    fn image_ranges_are_bounded() {
+        assert_eq!(image_address(test_image(), 0x100, 4), Some(0x1100));
+        assert_eq!(image_address(test_image(), 0x1FFF, 1), Some(0x2FFF));
+        assert!(image_address(test_image(), 0x2000, 1).is_none());
+        assert!(image_address(test_image(), 0x1FFF, 2).is_none());
+    }
+
+    #[test]
+    fn table_offsets_use_checked_arithmetic() {
+        assert_eq!(table_entry_address(test_image(), 0x100, 3, 4), Some(0x110C));
+        assert!(table_entry_address(test_image(), u32::MAX, 4, 8).is_none());
+    }
+
+    #[test]
+    fn little_endian_reads_reject_truncated_buffers() {
+        assert_eq!(u16_at(&[0x34, 0x12], 0), Some(0x1234));
+        assert_eq!(u32_at(&[0x78, 0x56, 0x34, 0x12], 0), Some(0x12345678));
+        assert!(u64_at(&[1, 2, 3], 0).is_none());
+        assert!(u32_at(&[1, 2], usize::MAX).is_none());
+    }
 }
