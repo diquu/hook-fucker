@@ -597,15 +597,20 @@ impl ProgressBar {
         let bar = format!("{}{}", "#".repeat(filled), "-".repeat(self.width - filled));
         let name: String = label.chars().take(20).collect();
         let mut stdout = io::stdout();
-        let _ = execute!(
-            stdout,
-            crossterm::style::SetForegroundColor(crossterm::style::Color::Cyan),
-            crossterm::style::Print(format!(
-                "\r  [{bar}] {percent:3}%  {completed:>3}/{:>3}  {:<20}  {pid}",
-                self.total, name
-            )),
-            ResetColor
+        let line = format!(
+            "\r  [{bar}] {percent:3}%  {completed:>3}/{:>3}  {:<20}  {pid}",
+            self.total, name
         );
+        if ANSI_OUTPUT_ENABLED.load(Ordering::Relaxed) {
+            let _ = execute!(
+                stdout,
+                SetForegroundColor(Color::Cyan),
+                Print(line),
+                ResetColor
+            );
+        } else {
+            let _ = write!(stdout, "{line}");
+        }
         let _ = stdout.flush();
     }
 
