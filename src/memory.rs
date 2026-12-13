@@ -20,6 +20,7 @@ use windows_sys::Win32::{
 pub struct Finding {
     pub severity: &'static str,
     pub api: &'static str,
+    pub library: String,
     pub description: String,
     pub address: usize,
     pub target: Option<u64>,
@@ -310,6 +311,7 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
                 report.findings.push(Finding {
                     severity: "REDIRECT",
                     api: api.name,
+                    library: api.library.clone(),
                     description: format!("{}!{}: {}", api.library, api.name, hit.description),
                     address: api.address.saturating_add(hit.offset),
                     target,
@@ -335,6 +337,7 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
             report.findings.push(Finding {
                 severity: "IAT",
                 api: hit.api,
+                library: "ntdll.dll".to_string(),
                 description: format!(
                     "{}: ntdll!{} IAT slot differs from the resolved export",
                     hit.source_module, hit.api
