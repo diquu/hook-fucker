@@ -3,8 +3,8 @@ use std::ptr::{null, null_mut};
 use windows_sys::Win32::{
     Foundation::{GetLastError, ERROR_MORE_DATA, HANDLE, INVALID_HANDLE_VALUE},
     System::Services::{
-        CloseServiceHandle, EnumServicesStatusExW, OpenSCManagerW,
-        ENUM_SERVICE_STATUS_PROCESSW, SC_MANAGER_ENUMERATE_SERVICE,
+        CloseServiceHandle, EnumServicesStatusExW, OpenSCManagerW, ENUM_SERVICE_STATUS_PROCESSW,
+        SC_MANAGER_ENUMERATE_SERVICE,
     },
 };
 
@@ -64,7 +64,9 @@ pub fn enumerate() -> Result<Vec<ServiceInfo>> {
 
         let error = GetLastError();
         if error != ERROR_MORE_DATA && bytes_needed == 0 {
-            return Err(anyhow!("EnumServicesStatusExW sizing failed with Windows error {error}"));
+            return Err(anyhow!(
+                "EnumServicesStatusExW sizing failed with Windows error {error}"
+            ));
         }
 
         let requested = (bytes_needed as usize).clamp(1, MAX_SERVICE_BUFFER);
