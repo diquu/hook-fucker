@@ -27,7 +27,10 @@ fn current_process_can_be_inspected_read_only() {
         !report.inaccessible,
         "the current process should be readable"
     );
-    assert!(report.architecture_checked, "the process architecture should be checked");
+    assert!(
+        report.architecture_checked,
+        "the process architecture should be checked"
+    );
     assert!(
         !report.unsupported_bitness,
         "the x64 Windows test process should not be classified as WOW64"
