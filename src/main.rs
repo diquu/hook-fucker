@@ -26,6 +26,7 @@ fn main() -> Result<()> {
     let mut failed = 0usize;
     let mut regions = 0usize;
     let mut truncated_regions = 0usize;
+    let mut partial_regions = 0usize;
     let mut unreadable_regions = 0usize;
     let mut bytes_read = 0usize;
     let mut iat_redirections = 0usize;
@@ -38,10 +39,14 @@ fn main() -> Result<()> {
 
         match memory::scan_process(&process_info) {
             Ok(report) => {
-                inspected += usize::from(!report.inaccessible);
-                inaccessible += usize::from(report.inaccessible);
+                if report.inaccessible {
+                    inaccessible += 1;
+                } else {
+                    inspected += 1;
+                }
                 regions += report.regions_scanned;
                 truncated_regions += report.regions_truncated;
+                partial_regions += report.regions_partial;
                 unreadable_regions += report.regions_unreadable;
                 bytes_read += report.bytes_read;
                 iat_redirections += report.iat_hooks_found;
@@ -96,6 +101,7 @@ fn main() -> Result<()> {
     println!("Processes with errors:       {failed}");
     println!("Executable regions visited:  {regions}");
     println!("Regions sampled partially:   {truncated_regions}");
+    println!("Regions partially readable:  {partial_regions}");
     println!("Regions unreadable:          {unreadable_regions}");
     println!("Bytes read:                  {bytes_read}");
     println!("IAT redirections:            {iat_redirections}");
