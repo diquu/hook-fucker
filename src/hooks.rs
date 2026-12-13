@@ -22,7 +22,8 @@ pub fn inspect_at(bytes: &[u8], address: u64) -> Vec<HookMatch> {
         let rel = i32::from_le_bytes(bytes[1..5].try_into().unwrap()) as i64;
         hits.push(HookMatch {
             severity: "REVIEW",
-            description: "Relative near jump at executable-region start; possible inline redirection",
+            description:
+                "Relative near jump at executable-region start; possible inline redirection",
             offset: 0,
             target: Some(address.wrapping_add(5).wrapping_add(rel as u64)),
             target_kind: TargetKind::Direct,
@@ -31,7 +32,8 @@ pub fn inspect_at(bytes: &[u8], address: u64) -> Vec<HookMatch> {
         let disp = i32::from_le_bytes(bytes[2..6].try_into().unwrap()) as i64;
         hits.push(HookMatch {
             severity: "REVIEW",
-            description: "RIP-relative indirect jump at executable-region start; possible trampoline",
+            description:
+                "RIP-relative indirect jump at executable-region start; possible trampoline",
             offset: 0,
             target: Some(address.wrapping_add(6).wrapping_add(disp as u64)),
             target_kind: TargetKind::IndirectSlot,
