@@ -31,7 +31,7 @@ The monitored API families cover file access, registry access, volume control, a
 
 The IAT scanner compares configured named imports from loaded `ntdll.dll`, `kernelbase.dll`, and `advapi32.dll` against the matching exports in the same process. It does not resolve every API-set contract name or compare every import from every DLL. Known OS forwarding paths such as Advapi32-to-KernelBase are not reported as third-party hooks.
 
-A finding is attributed to the process, exporting DLL, API name, and destination module/path when the destination can be resolved. It is evidence of interception, not proof that a particular file was filtered or that the hook is malicious. This version does not trace live API arguments, so it cannot yet identify the exact filename or path a hook suppresses.
+A finding is attributed to the process, exporting DLL, API name, and destination module/path when the destination can be resolved. For external and application-bundled destinations, the scanner also extracts path-like ASCII/UTF-16 literals from the DLL on disk. These are static clues only: a literal is not proof that a hook filters that exact path, and paths assembled or decrypted at runtime will not be found. This version does not trace live API arguments, so it cannot yet identify the exact filename or path a hook suppresses.
 
 ## Status meanings
 

@@ -4,9 +4,9 @@ mod console;
 #[cfg(windows)]
 use anyhow::Result;
 #[cfg(windows)]
-use hook_fucker::{artifacts, kernel, memory, process, services};
+use hook_fucker::{artifacts, kernel, memory, process, services, strings};
 #[cfg(windows)]
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 #[cfg(windows)]
 use std::time::Instant;
 
@@ -130,6 +130,27 @@ fn run() -> Result<()> {
         }
     }
 
+    console::print_section("HOOK MODULE PATH LITERALS");
+    if hook_module_paths.is_empty() {
+        println!("No external or application-bundled hook destination modules were attributed.");
+    }
+    for (module_path, apis) in &hook_module_paths {
+        println!("  {}  [{}]", module_path, apis.iter().cloned().collect::<Vec<_>>().join(", "));
+        match strings::extract_path_literals(module_path) {
+            Ok(candidates) if !candidates.is_empty() => {
+                for candidate in candidates {
+                    println!("    possible path literal: {candidate}");
+                }
+            }
+            Ok(_) => println!("    no embedded path-like literals found"),
+            Err(error) => println!("    string inspection unavailable: {error}"),
+        }
+    }
+    println!(
+        "Embedded path strings are static clues, not proof that a hook filters that exact path."
+    );
+    println!();
+
     console::print_section("KERNEL DRIVER / FILTER INVENTORY");
     match &driver_error {
         Some(error) => println!("Driver service inventory unavailable: {error}"),
@@ -215,6 +236,33 @@ fn run() -> Result<()> {
         "Inventory only: a registered/loaded driver or minifilter is not itself evidence of a hook."
     );
     println!();
+
+    let mut hook_module_paths = BTreeMap::<String, BTreeSet<String>>::new();
+    for (pid, report) in &scans {
+        let Some(process_info) = processes.iter().find(|process| process.pid == *pid) else {
+            continue;
+        };
+        for finding in &report.findings {
+            let Some(module_path) = finding.target_module_path.as_deref() else {
+                continue;
+            };
+            let class = memory::classify_redirect(
+                &process_info.name,
+                report.process_image_path.as_deref(),
+                finding.target_module.as_deref(),
+                Some(module_path),
+            );
+            if matches!(
+                class,
+                memory::RedirectClass::ExternalModule | memory::RedirectClass::ApplicationBundle
+            ) {
+                hook_module_paths
+                    .entry(module_path.to_string())
+                    .or_default()
+                    .insert(finding.api.to_string());
+            }
+        }
+    }
 
     let incomplete = inaccessible
         + unsupported_architecture
