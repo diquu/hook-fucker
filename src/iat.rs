@@ -15,15 +15,26 @@ const MAX_REMOTE_STRING: usize = 260;
 const MAX_IMAGE_SIZE: usize = 1024 * 1024 * 1024;
 const CONFIGURED_API_COUNT: usize = 6;
 
+#[derive(Clone, Debug)]
+pub struct LoadedModule {
+    pub name: String,
+    pub path: String,
+    pub base: usize,
+    pub size: usize,
+}
+
 #[derive(Debug)]
 pub struct IatFinding {
     pub slot: usize,
     pub api: &'static str,
+    pub target: u64,
+    pub source_module: String,
 }
 
 #[derive(Debug, Default)]
 pub struct IatScanReport {
     pub snapshot_available: bool,
+    pub modules: Vec<LoadedModule>,
     pub modules_seen: usize,
     pub modules_parsed: usize,
     pub modules_unparsed: usize,
@@ -269,6 +280,7 @@ fn find_export(handle: HANDLE, image: Pe64, wanted: &str) -> Option<u32> {
 fn inspect_module(
     handle: HANDLE,
     image: Pe64,
+    source_module: &str,
     expected: &[(&'static str, usize)],
 ) -> Result<Vec<IatFinding>, &'static str> {
     let mut findings = Vec::new();
@@ -349,7 +361,12 @@ fn inspect_module(
                 .ok_or("IAT slot exceeds the PE image.")?;
             let actual = remote_u64(handle, slot).ok_or("IAT slot could not be read.")?;
             if actual != *expected_address as u64 {
-                findings.push(IatFinding { slot, api });
+                findings.push(IatFinding {
+                    slot,
+                    api,
+                    target: actual,
+                    source_module: source_module.to_string(),
+                });
             }
         }
 
@@ -403,7 +420,18 @@ pub fn scan_process(handle: HANDLE, pid: u32) -> IatScanReport {
                 .position(|character| *character == 0)
                 .unwrap_or(entry.szModule.len());
             let name = String::from_utf16_lossy(&entry.szModule[..end]);
-            modules.push((name, entry.modBaseAddr as usize));
+            let path_end = entry
+                .szExePath
+                .iter()
+                .position(|character| *character == 0)
+                .unwrap_or(entry.szExePath.len());
+            let path = String::from_utf16_lossy(&entry.szExePath[..path_end]);
+            modules.push(LoadedModule {
+                name,
+                path,
+                base: entry.modBaseAddr as usize,
+                size: entry.modBaseSize as usize,
+            });
 
             if Module32NextW(snapshot.0, &mut entry) == 0 {
                 break;
@@ -412,16 +440,17 @@ pub fn scan_process(handle: HANDLE, pid: u32) -> IatScanReport {
     }
 
     report.modules_seen = modules.len();
+    report.modules = modules.clone();
     if modules.is_empty() {
         report.issue = Some("Module enumeration returned no modules.");
         return report;
     }
 
     let mut parsed_modules = Vec::new();
-    for (name, base) in modules {
-        if let Some(image) = pe64(handle, base) {
+    for module in modules {
+        if let Some(image) = pe64(handle, module.base) {
             report.modules_parsed += 1;
-            parsed_modules.push((name, image));
+            parsed_modules.push((module, image));
         } else {
             report.modules_unparsed += 1;
         }
@@ -429,7 +458,7 @@ pub fn scan_process(handle: HANDLE, pid: u32) -> IatScanReport {
 
     let Some((_, ntdll)) = parsed_modules
         .iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case("ntdll.dll"))
+        .find(|(module, _)| module.name.eq_ignore_ascii_case("ntdll.dll"))
     else {
         report.issue = Some("Loaded ntdll.dll could not be located or parsed.");
         return report;
@@ -458,8 +487,8 @@ pub fn scan_process(handle: HANDLE, pid: u32) -> IatScanReport {
         return report;
     }
 
-    for (_, image) in parsed_modules {
-        match inspect_module(handle, image, &expected) {
+    for (module, image) in parsed_modules {
+        match inspect_module(handle, image, &module.name, &expected) {
             Ok(findings) => report.findings.extend(findings),
             Err(_) => report.modules_import_incomplete += 1,
         }
