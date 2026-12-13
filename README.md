@@ -21,19 +21,25 @@ DPS:         CLEAN / HOOKED / UNKNOWN
 DIAGTRACK:   CLEAN / HOOKED / UNKNOWN
 ```
 
-The scanner maps service-backed artifacts to their active service host process, UserAssist to Explorer, and USN/BAM checks to the broader user-mode process set. It then examines relevant NTDLL API entrypoints and NTDLL import-address-table slots in each mapped process.
+The scan maps SysMain, SRUM, DPS, and DiagTrack to their active service host processes; UserAssist to Explorer; Amcache to the InventorySvc/AeLookupSvc hosts and the Compatibility Appraiser process when present; and BAM/USN to the broader user-mode process set. The report shows each artifact's mapped process or service scope rather than dumping every process and service on the machine.
 
-The monitored API families cover file access, registry access, volume control, and ETW event emission. Entry-point signatures include relative and short jumps, RIP-relative indirect jumps, absolute-register trampolines, push/return trampolines, and zero-return stubs. A finding is attributed to the process, API name, and destination module when the destination can be resolved.
+Amcache is an application-inventory/presence artifact; an entry is not proof that a program executed. Its data can be created by the compatibility-appraisal task and by the shim engine during process launch. The scanner maps those known user-mode sources but does not parse or verify the Amcache hive itself.
+
+## Hook inspection
+
+The monitored API families cover file access, registry access, volume control, and ETW event emission. The scanner checks configured entrypoints exported by NTDLL, KernelBase, and Advapi32, including relative and short jumps, RIP-relative indirect jumps, absolute-register trampolines, push/return trampolines, and zero-return stubs. Detours immediately following an x64 `ENDBR64` prefix are also checked.
+
+The IAT scanner compares configured named imports from loaded `ntdll.dll`, `kernelbase.dll`, and `advapi32.dll` against the matching exports in the same process. It does not resolve every API-set contract name or compare every import from every DLL. Known OS forwarding paths such as Advapi32-to-KernelBase are not reported as third-party hooks.
+
+A finding is attributed to the process, exporting DLL, API name, and destination module/path when the destination can be resolved. It is evidence of interception, not proof that a particular file was filtered or that the hook is malicious. This version does not trace live API arguments, so it cannot yet identify the exact filename or path a hook suppresses.
 
 ## Status meanings
 
-- **HOOKED** — a configured API redirection or import-table change was found in a process mapped to that artifact. This is evidence of interception, not proof that a particular file was hidden or that the hook is malicious. This version does not trace live API arguments, so it cannot yet identify the exact filename or path a hook suppresses.
+- **HOOKED** — a configured API redirection or IAT mismatch was found in a process mapped to that artifact.
 - **CLEAN** — the mapped user-mode process/API scope was inspected and no configured hook indicator was found.
 - **UNKNOWN** — the mapped service or process was unavailable, access or API coverage was incomplete, or kernel-mode visibility is required but unavailable.
 
-BAM and USN Journal cannot be declared clean from this user-mode scan alone. Their relevant surfaces can include kernel drivers, filesystem minifilters, and kernel callbacks, which this version does not inspect. The same limitation applies to kernel SSDT/inline hooks, direct syscalls, and activity hidden below NTDLL.
-
-The IAT comparison covers configured named imports from the process's loaded `ntdll.dll`, `kernelbase.dll`, and `advapi32.dll`. It does not resolve all API-set contract names or compare every import from every DLL. High-level KernelBase/Advapi32 entrypoints are inspected directly when their exports are available. WOW64 processes are not decoded by this x64 build. Protected or inaccessible processes remain unknown rather than clean.
+BAM and USN Journal cannot be declared clean from this user-mode scan alone. Their relevant surfaces can include kernel drivers, filesystem minifilters, and kernel callbacks, which this version does not inspect. The same limitation applies to kernel SSDT/inline hooks and direct syscalls. WOW64 processes are not decoded by this x64 build. Protected or inaccessible processes remain unknown rather than clean.
 
 ## Important interpretation
 
