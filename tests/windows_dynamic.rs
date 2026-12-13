@@ -60,4 +60,8 @@ fn current_process_can_be_inspected_read_only() {
         report.iat_apis_resolved > 0,
         "at least one configured ntdll export should be resolved"
     );
+    assert!(
+        report.api_entrypoints_checked > 0,
+        "resolved ntdll API entrypoints should be read from the live process"
+    );
 }
