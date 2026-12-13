@@ -34,6 +34,14 @@ pub struct ScanReport {
     pub regions_partial: usize,
     pub regions_unreadable: usize,
     pub bytes_read: usize,
+    pub iat_checked: bool,
+    pub iat_complete: bool,
+    pub iat_modules_seen: usize,
+    pub iat_modules_parsed: usize,
+    pub iat_modules_unparsed: usize,
+    pub iat_ntdll_available: bool,
+    pub iat_apis_resolved: usize,
+    pub iat_issue: Option<&'static str>,
     pub iat_hooks_found: usize,
     pub findings: Vec<Finding>,
 }
@@ -161,9 +169,17 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
             address = next;
         }
 
-        let iat_hits = iat::scan_process(handle.0, process.pid);
-        report.iat_hooks_found = iat_hits.len();
-        for hit in iat_hits {
+        let iat_report = iat::scan_process(handle.0, process.pid);
+        report.iat_checked = iat_report.snapshot_available;
+        report.iat_complete = iat_report.is_complete();
+        report.iat_modules_seen = iat_report.modules_seen;
+        report.iat_modules_parsed = iat_report.modules_parsed;
+        report.iat_modules_unparsed = iat_report.modules_unparsed;
+        report.iat_ntdll_available = iat_report.ntdll_available;
+        report.iat_apis_resolved = iat_report.apis_resolved;
+        report.iat_issue = iat_report.issue;
+        report.iat_hooks_found = iat_report.findings.len();
+        for hit in iat_report.findings {
             report.findings.push(Finding {
                 severity: "REVIEW",
                 description: format!(
