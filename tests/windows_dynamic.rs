@@ -284,7 +284,10 @@ dynamic_case!(all_findings_have_nonzero_addresses, {
 dynamic_case!(all_findings_have_review_severity, {
     let report = live_report();
     let processes = live_processes();
-    assert!(report.findings.iter().all(|f| f.severity == "REVIEW"));
+    assert!(report
+        .findings
+        .iter()
+        .all(|finding| matches!(finding.severity, "REDIRECT" | "IAT")));
 });
 
 dynamic_case!(all_module_attributions_have_targets, {
