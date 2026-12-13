@@ -1,4 +1,8 @@
-use crate::{hooks::{self, TargetKind}, iat, process::ProcessInfo};
+use crate::{
+    hooks::{self, TargetKind},
+    iat,
+    process::ProcessInfo,
+};
 use anyhow::Result;
 use windows_sys::Win32::{
     Foundation::CloseHandle,
@@ -68,11 +72,7 @@ unsafe fn read_remote_pointer(
 
 pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
     unsafe {
-        let handle = OpenProcess(
-            PROCESS_QUERY_INFORMATION | PROCESS_VM_READ,
-            0,
-            process.pid,
-        );
+        let handle = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, 0, process.pid);
 
         if handle.is_null() {
             return Ok(ScanReport {
@@ -87,12 +87,7 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
         let mbi_size = std::mem::size_of::<MEMORY_BASIC_INFORMATION>();
 
         loop {
-            let queried = VirtualQueryEx(
-                handle,
-                address as *const _,
-                &mut mbi,
-                mbi_size,
-            );
+            let queried = VirtualQueryEx(handle, address as *const _, &mut mbi, mbi_size);
             if queried == 0 {
                 break;
             }
@@ -134,9 +129,8 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
                         let (target, target_slot) = match hit.target_kind {
                             TargetKind::IndirectSlot => {
                                 let slot = hit.target;
-                                let destination = slot.and_then(|value| {
-                                    read_remote_pointer(handle, value as usize)
-                                });
+                                let destination = slot
+                                    .and_then(|value| read_remote_pointer(handle, value as usize));
                                 (destination, slot)
                             }
                             TargetKind::Unresolved => (None, None),
