@@ -22,8 +22,8 @@ This document is the implementation checklist for HOOK FUCKER. Detection changes
 - [x] Add a reusable library target for scanner modules.
 - [x] Add Windows self-inspection integration tests.
 - [x] Expand Windows CI to build, test, and run Clippy.
-- [ ] Confirm the first post-fix Windows CI run passes.
-- [ ] Add formatting checks after the full source tree is formatted.
+- [x] Confirm the post-fix Windows CI run passes (Windows build, 11 unit tests, 2 dynamic tests, and warning-free Clippy).
+- [x] Add a Windows formatting check with `cargo fmt --all -- --check`.
 - [ ] Add dependency advisory checks.
 - [ ] Add reproducible release metadata and a changelog.
 
@@ -215,7 +215,7 @@ This document is the implementation checklist for HOOK FUCKER. Detection changes
 - [x] Keep results in the console; do not generate report exports.
 - [ ] Group evidence by process and module.
 - [ ] Add concise severity and confidence explanations.
-- [ ] Show complete, partial, inaccessible, and failed scan counts.
+- [x] Show inspected, inaccessible, unsupported-WOW64, failed, partial-memory, unreadable-memory, and incomplete-IAT coverage counts.
 - [ ] Show per-detector coverage and elapsed time.
 - [ ] Add stable release builds and checksum publication.
 - [ ] Document every detector's coverage and known false positives.
