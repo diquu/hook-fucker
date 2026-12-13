@@ -18,8 +18,8 @@ pub fn extract_path_literals(path: &str) -> Result<Vec<String>> {
         ));
     }
 
-    let bytes = fs::read(path)
-        .map_err(|error| anyhow!("Cannot read hook target module: {error}"))?;
+    let bytes =
+        fs::read(path).map_err(|error| anyhow!("Cannot read hook target module: {error}"))?;
     Ok(extract_path_literals_from_bytes(&bytes))
 }
 
@@ -67,8 +67,8 @@ fn utf16_runs(bytes: &[u8]) -> Vec<String> {
     let mut output = Vec::new();
     let mut current = Vec::<u16>::new();
 
-    for chunk in bytes.chunks_exact(2) {
-        let value = u16::from_le_bytes([chunk[0], chunk[1]]);
+    for chunk in bytes.as_chunks::<2>().0 {
+        let value = u16::from_le_bytes(*chunk);
         if value >= 0x20 && value != 0xFFFF && current.len() < MAX_STRING_LENGTH {
             current.push(value);
         } else {
@@ -106,7 +106,8 @@ fn looks_like_path_or_registry_key(value: &str) -> bool {
 }
 
 fn normalize_candidate(value: &str) -> String {
-    value.trim_matches(|character: char| character.is_whitespace() || character == '\0')
+    value
+        .trim_matches(|character: char| character.is_whitespace() || character == '\0')
         .to_string()
 }
 
@@ -118,7 +119,9 @@ mod tests {
     fn finds_ascii_windows_file_paths() {
         let bytes = b"noise C:\\ProgramData\\Sample\\target.exe trailing";
         let result = extract_path_literals_from_bytes(bytes);
-        assert!(result.iter().any(|value| value.contains("C:\\ProgramData\\Sample\\target.exe")));
+        assert!(result
+            .iter()
+            .any(|value| value.contains("C:\\ProgramData\\Sample\\target.exe")));
     }
 
     #[test]
