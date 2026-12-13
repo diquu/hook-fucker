@@ -42,6 +42,7 @@ fn run() -> Result<()> {
         Err(error) => (Vec::new(), Some(format!("{error:#}"))),
     };
     let filter_inventory = kernel::enumerate_filters();
+    let loaded_driver_inventory = kernel::enumerate_loaded_drivers();
 
     let total = processes.len();
     console::print_scan_header(total, service_list.len(), &format!("v{display_version}"));
@@ -154,6 +155,28 @@ fn run() -> Result<()> {
         }
     }
 
+    if loaded_driver_inventory.complete {
+        println!(
+            "{} loaded kernel driver image(s) resolved",
+            loaded_driver_inventory.drivers.len()
+        );
+    } else {
+        println!(
+            "Loaded kernel driver inventory incomplete: {}",
+            loaded_driver_inventory
+                .issue
+                .as_deref()
+                .unwrap_or("unspecified enumeration error")
+        );
+        println!(
+            "{} driver image path(s) resolved",
+            loaded_driver_inventory.drivers.len()
+        );
+    }
+    for driver in &loaded_driver_inventory.drivers {
+        println!("  {}", driver.path);
+    }
+
     if filter_inventory.complete {
         println!(
             "{} Filter Manager filters enumerated",
@@ -195,7 +218,8 @@ fn run() -> Result<()> {
         + iat_incomplete
         + api_entrypoints_unreadable
         + usize::from(driver_error.is_some())
-        + usize::from(!filter_inventory.complete);
+        + usize::from(!filter_inventory.complete)
+        + usize::from(!loaded_driver_inventory.complete);
 
     console::print_section("SCAN COVERAGE");
     println!(
@@ -259,8 +283,9 @@ fn run() -> Result<()> {
     }
 
     println!(
-        "Kernel visibility: {} driver service(s), {} Filter Manager filter(s); kernel callback/dispatch code integrity is not inspected.",
+        "Kernel visibility: {} driver service(s), {} loaded driver image(s), {} Filter Manager filter(s); callback/dispatch code integrity is not inspected.",
         driver_list.len(),
+        loaded_driver_inventory.drivers.len(),
         filter_inventory.filters.len()
     );
     println!(
