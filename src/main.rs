@@ -5,7 +5,7 @@ mod console;
 use anyhow::Result;
 #[cfg(windows)]
 use hook_fucker::{
-    memory::{self, RedirectClass},
+    artifacts, memory::{self, RedirectClass},
     process::{self, ProcessInfo},
     services::{self, ServiceInfo},
 };
@@ -73,6 +73,7 @@ fn run() -> Result<()> {
     let mut unattributed_redirects = 0usize;
 
     let mut redirect_groups = BTreeMap::<(String, String, String), RedirectGroup>::new();
+    let mut scans = HashMap::<u32, memory::ScanReport>::new();
 
     for (index, process_info) in processes.iter().enumerate() {
         progress.update(index, &process_info.name, process_info.pid);
@@ -157,20 +158,9 @@ fn run() -> Result<()> {
                     });
                     group.process_count.insert(process_info.pid);
                     group.count += 1;
-                    if let Some(api) = finding
-                        .description
-                        .split_once("ntdll!")
-                        .map(|(_, rest)| rest.split_whitespace().next().unwrap_or(""))
-                    {
-                        if !api.is_empty() {
-                            group.apis.insert(api.trim_end_matches(':').to_string());
-                        }
-                    } else if let Some(api) = finding.description.split("ntdll!").nth(1) {
-                        group
-                            .apis
-                            .insert(api.split_whitespace().next().unwrap_or("").to_string());
-                    }
+                    group.apis.insert(finding.api.to_string());
                 }
+                scans.insert(process_info.pid, report);
             }
             Err(_) => failed += 1,
         }
@@ -179,6 +169,24 @@ fn run() -> Result<()> {
     }
 
     progress.finish();
+
+    let artifact_results = artifacts::assess(
+        &processes,
+        &service_list,
+        &scans,
+        service_error.is_none(),
+    );
+    console::print_section("ARTIFACT HOOK STATUS");
+    for result in &artifact_results {
+        println!("  {:<12}: {}", result.name, result.status.label());
+        if result.status != artifacts::ArtifactStatus::Clean {
+            println!("    {}", result.detail);
+        }
+        for item in &result.evidence {
+            println!("    -> {item}");
+        }
+    }
+    println!();
 
     print_inventory(&processes, &service_list, service_error.as_deref());
     print_redirects(&redirect_groups);
@@ -222,29 +230,31 @@ fn run() -> Result<()> {
     println!("Unattributed targets     {unattributed_redirects:>4}");
     println!();
 
-    if external_redirects > 0 || unattributed_redirects > 0 {
-        println!("VERDICT: REVIEW REQUIRED — external or unattributed redirections were found.");
-        println!("A redirection proves interception, not malware by itself.");
-        if incomplete > 0 {
-            println!("Coverage is also incomplete; some targets could not be fully inspected.");
-        }
-    } else if incomplete > 0 {
+    let hooked_artifacts = artifact_results
+        .iter()
+        .filter(|result| result.status == artifacts::ArtifactStatus::Hooked)
+        .count();
+    let unknown_artifacts = artifact_results
+        .iter()
+        .filter(|result| result.status == artifacts::ArtifactStatus::Unknown)
+        .count();
+
+    if hooked_artifacts > 0 {
         println!(
-            "VERDICT: INCONCLUSIVE — no external redirections in the inspected targets, but coverage is incomplete."
+            "VERDICT: HOOK INDICATORS FOUND — {hooked_artifacts} artifact scope(s) contain API interception evidence."
         );
+        println!("A hook indicates interception; it does not by itself prove that a file was hidden.");
+    } else if unknown_artifacts > 0 || incomplete > 0 {
         println!(
-            "Some processes were protected, inaccessible, unsupported, or had incomplete module coverage."
-        );
-    } else if self_redirects + bundle_redirects + runtime_redirects > 0 {
-        println!(
-            "VERDICT: NO EXTERNAL HOOKS DETECTED — observed redirects stay inside the process, its install directory, or a known runtime."
+            "VERDICT: INCONCLUSIVE — {unknown_artifacts} artifact scope(s) lack sufficient coverage."
         );
     } else {
-        println!("VERDICT: CLEAN WITHIN CONFIGURED SCOPE — no configured redirects were detected.");
+        println!("VERDICT: CLEAN WITHIN THE INSPECTED USER-MODE API SCOPE.");
     }
 
     println!(
-        "Coverage note: checks cover six NTDLL file APIs and their IAT imports; this is not a whole-system malware verdict."
+        "Coverage: {} configured NTDLL API entrypoints and their NTDLL IAT imports. Kernel drivers, callbacks, minifilters, and direct syscalls are not inspected.",
+        hook_fucker::iat::CONFIGURED_API_COUNT
     );
     println!("Elapsed: {:.2?}", started.elapsed());
 
