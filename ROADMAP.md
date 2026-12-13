@@ -81,11 +81,13 @@ This document is the implementation checklist for HOOK FUCKER. Detection changes
 
 ## Milestone 4 — Module inventory and attribution
 
-- [ ] Enumerate loaded modules per process.
-- [ ] Capture module name, full path, base address, size, and architecture.
+- [x] Enumerate loaded modules per process with Toolhelp snapshots.
+- [x] Capture module name, full path, base address, and size.
+- [ ] Capture module architecture.
 - [ ] Validate module image headers in remote memory.
 - [ ] Detect modules with inaccessible or inconsistent headers.
-- [ ] Resolve an address to a loaded module and section.
+- [x] Attribute a target address to a loaded module when it falls within the module's base/size range.
+- [ ] Resolve an address to a PE section.
 - [ ] Resolve an address to an export when applicable.
 - [ ] Resolve a target to executable image, mapped memory, or private memory.
 - [ ] Record missing on-disk reference images as coverage limitations.
@@ -128,7 +130,8 @@ This document is the implementation checklist for HOOK FUCKER. Detection changes
 - [x] Resolve the expected addresses from the loaded `ntdll.dll`.
 - [x] Resolve RIP-relative indirect jump pointer slots separately from their destinations.
 - [ ] Make IAT parsing consume the shared validated PE parser.
-- [ ] Attribute actual IAT destinations to modules or private memory.
+- [x] Attribute actual IAT and inline jump destinations to known loaded-module ranges.
+- [ ] Distinguish private executable memory from other unlisted mappings.
 - [ ] Model legitimate wrappers, forwarders, and security instrumentation.
 - [ ] Expand API coverage through rule sets instead of hard-coded ad hoc checks.
 - [ ] Detect export address table anomalies where supported by validated metadata.
