@@ -9,11 +9,18 @@ use crossterm::{
     terminal::{self, Clear, ClearType},
 };
 
-const ART: &str = r" _   _  ___   ___  _  __   _____ _   _  _____ _  __ _____ ____
-| | | |/ _ \ / _ \| |/ /  |  ___| | | |/ ____| |/ /| ____|  _ \
-| |_| | | | | | | | ' /   | |_  | | | | |    | ' / | |__ | |_) |
-|  _  | |_| | |_| | . \   |  _| | |_| | |____| . \ |___ |  _ <
-|_| |_|\___/ \___/|_|\_\  |_|    \___/ \_____|_|\_\|_____|_| \_\";
+const ART: &str = r"  _    _  ____   ____  _  __
+ | |  | |/ __ \ / __ \| |/ /
+ | |__| | |  | | |  | | ' /
+ |  __  | |  | | |  | |  <
+ | |  | | |__| | |__| | . \
+ |_|  |_|\____/ \____/|_|\_\
+
+  _____ _   _  _____ _  __ _____ ____
+ |  ___| | | |/ ____| |/ /| ____|  _ \
+ | |_  | | | | |    | ' / | |__ | |_) |
+ |  _| | |_| | |____| . \ |___ |  _ <
+ |_|    \___/ \_____|_|\_\|_____|_| \_\";
 
 const AUTHOR_LINE: &str = "made by diquu -- made with <3";
 const INTRO_LINE_DELAY: Duration = Duration::from_millis(240);
@@ -35,10 +42,17 @@ pub fn show_intro(version: &str) {
         );
 
         let mut skipped = false;
-        for line in ART.lines() {
+        for (index, line) in ART.lines().enumerate() {
+            let color = if index < 6 {
+                Color::Cyan
+            } else if index == 6 {
+                Color::DarkGrey
+            } else {
+                Color::Magenta
+            };
             let _ = execute!(
                 stdout,
-                SetForegroundColor(Color::Cyan),
+                SetForegroundColor(color),
                 Print(line),
                 Print("\r\n"),
                 ResetColor
@@ -58,10 +72,24 @@ pub fn show_intro(version: &str) {
                 MoveTo(0, 0),
                 SetForegroundColor(Color::Cyan),
                 Print("BOOT SEQUENCE // INTRO SKIPPED\r\n\r\n"),
-                Print(ART),
-                Print("\r\n"),
                 ResetColor
             );
+            for (index, line) in ART.lines().enumerate() {
+                let color = if index < 6 {
+                    Color::Cyan
+                } else if index == 6 {
+                    Color::DarkGrey
+                } else {
+                    Color::Magenta
+                };
+                let _ = execute!(
+                    stdout,
+                    SetForegroundColor(color),
+                    Print(line),
+                    Print("\r\n"),
+                    ResetColor
+                );
+            }
         }
 
         let _ = execute!(stdout, Show, DisableMouseCapture, ResetColor);
