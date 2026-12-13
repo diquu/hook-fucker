@@ -169,9 +169,11 @@ mod tests {
 
     #[test]
     fn finds_ascii_windows_file_paths() {
-        let bytes = b"noise C:\ProgramData\Sample\target.exe trailing";
+        let bytes = br"noise C:\ProgramData\Sample\target.exe trailing";
         let result = extract_path_literals_from_bytes(bytes);
-        assert!(result.iter().any(|value| value == "C:\ProgramData\Sample\target.exe"));
+        assert!(result
+            .iter()
+            .any(|value| value == r"C:\ProgramData\Sample\target.exe"));
     }
 
     #[test]
