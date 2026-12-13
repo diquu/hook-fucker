@@ -120,6 +120,11 @@ fn main() -> Result<()> {
             }
             if let Some(target) = finding.target {
                 println!("      -> destination 0x{target:016X}");
+                if let Some(module) = finding.target_module {
+                    println!("      -> destination module: {module}");
+                } else {
+                    println!("      -> destination module: not attributed in the loaded-module snapshot");
+                }
             }
         }
     }
