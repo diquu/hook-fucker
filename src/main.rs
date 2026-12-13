@@ -47,7 +47,7 @@ fn run() -> Result<()> {
     };
 
     let total = processes.len();
-    console::print_scan_header(total, service_list.len());
+    console::print_scan_header(total, service_list.len(), &format!("v{display_version}"));
     let progress = console::ProgressBar::new(total);
 
     let mut inspected = 0usize;
