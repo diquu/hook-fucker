@@ -4,6 +4,7 @@ use crate::{
     process::ProcessInfo,
 };
 use anyhow::Result;
+use std::collections::BTreeSet;
 use windows_sys::Win32::{
     Foundation::{CloseHandle, GetLastError, HANDLE},
     System::{
@@ -18,6 +19,7 @@ use windows_sys::Win32::{
 #[derive(Debug)]
 pub struct Finding {
     pub severity: &'static str,
+    pub api: &'static str,
     pub description: String,
     pub address: usize,
     pub target: Option<u64>,
@@ -51,6 +53,9 @@ pub struct ScanReport {
     pub iat_hooks_found: usize,
     pub api_entrypoints_checked: usize,
     pub api_entrypoints_unreadable: usize,
+    pub api_entrypoints_available: BTreeSet<String>,
+    pub api_entrypoints_checked_names: BTreeSet<String>,
+    pub api_entrypoints_unreadable_names: BTreeSet<String>,
     pub api_entrypoint_inline_findings: usize,
     pub findings: Vec<Finding>,
 }
@@ -265,7 +270,8 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
         report.iat_hooks_found = iat_report.findings.len();
 
         for api in &iat_report.api_exports {
-            let mut buffer = [0u8; 16];
+            report.api_entrypoints_available.insert(api.name.to_string());
+            let mut buffer = [0u8; 32];
             let mut bytes_read = 0usize;
             let ok = windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory(
                 handle.0,
@@ -276,10 +282,16 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
             );
             if ok == 0 || bytes_read < 6 {
                 report.api_entrypoints_unreadable += 1;
+                report
+                    .api_entrypoints_unreadable_names
+                    .insert(api.name.to_string());
                 continue;
             }
 
             report.api_entrypoints_checked += 1;
+            report
+                .api_entrypoints_checked_names
+                .insert(api.name.to_string());
             for hit in hooks::inspect_at(&buffer[..bytes_read], api.address as u64) {
                 let (target, target_slot) = match hit.target_kind {
                     TargetKind::IndirectSlot => {
@@ -295,6 +307,7 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
                 report.api_entrypoint_inline_findings += 1;
                 report.findings.push(Finding {
                     severity: "REDIRECT",
+                    api: api.name,
                     description: format!("ntdll!{}: {}", api.name, hit.description),
                     address: api.address.saturating_add(hit.offset),
                     target,
@@ -319,6 +332,7 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
         for hit in iat_report.findings {
             report.findings.push(Finding {
                 severity: "IAT",
+                api: hit.api,
                 description: format!(
                     "{}: ntdll!{} IAT slot differs from the resolved export",
                     hit.source_module, hit.api
