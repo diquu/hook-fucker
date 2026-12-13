@@ -367,8 +367,7 @@ fn make_frame(time: f32, width: usize, height: usize, logo: &Logo) -> String {
                         &mut cells,
                         width,
                         height,
-                        x as f32,
-                        y as f32,
+                        (x as f32, y as f32),
                         b'o',
                         (
                             (165.0 * fade) as u8,
