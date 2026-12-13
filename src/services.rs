@@ -1,7 +1,7 @@
 use anyhow::{anyhow, Result};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, GetLastError, ERROR_MORE_DATA, HANDLE, INVALID_HANDLE_VALUE},
+    Foundation::{GetLastError, ERROR_MORE_DATA, HANDLE, INVALID_HANDLE_VALUE},
     System::Services::{
         CloseServiceHandle, EnumServicesStatusExW, OpenSCManagerW,
         ENUM_SERVICE_STATUS_PROCESSW, SC_MANAGER_ENUMERATE_SERVICE,
