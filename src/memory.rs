@@ -90,7 +90,7 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
                 );
 
                 if ok != 0 && bytes_read >= 6 {
-                    for hit in hooks::inspect_prefix(&buffer[..bytes_read]) {
+                    for hit in hooks::inspect_at(&buffer[..bytes_read], base as u64) {
                         report.findings.push(Finding {
                             severity: hit.severity,
                             description: hit.description.to_string(),
