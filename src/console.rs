@@ -157,7 +157,7 @@ fn make_frame(time: f32, width: usize, height: usize, logo: &Logo) -> String {
     let mut cells = vec![Cell::default(); width * height];
     let center_x = width as f32 * 0.5;
     let center_y = height as f32 * 0.5;
-    let scale_x = if width >= 120 { 1.12 } else { 0.88 };
+    let scale_x = ((width as f32 - 4.0) / logo.width).clamp(0.72, 1.12);
     let origin_x = center_x - logo.width * scale_x * 0.5;
     let origin_y = center_y - logo.height * 0.5;
 
