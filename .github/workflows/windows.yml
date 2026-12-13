@@ -1,4 +1,5 @@
 name: Windows Static and Dynamic CI
+run-name: HOOK FUCKER validation
 
 on:
   push:
