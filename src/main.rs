@@ -19,7 +19,9 @@ fn main() {
 
 #[cfg(windows)]
 fn run() -> Result<()> {
-    console::show_intro(env!("CARGO_PKG_VERSION"));
+    let package_version = env!("CARGO_PKG_VERSION");
+    let display_version = package_version.strip_suffix(".0").unwrap_or(package_version);
+    console::show_intro(&format!("v{display_version}"));
 
     let started = Instant::now();
     let processes = process::enumerate()?;
