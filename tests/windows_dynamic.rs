@@ -35,4 +35,17 @@ fn current_process_can_be_inspected_read_only() {
         report.bytes_read > 0,
         "the scanner should read process memory"
     );
+    assert!(report.iat_checked, "the IAT collector should be attempted");
+    assert!(
+        report.iat_modules_seen > 0,
+        "the module snapshot should contain the current process modules"
+    );
+    assert!(
+        report.iat_ntdll_available,
+        "ntdll.dll should be available for IAT reference resolution"
+    );
+    assert!(
+        report.iat_apis_resolved > 0,
+        "at least one configured ntdll export should be resolved"
+    );
 }
