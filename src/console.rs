@@ -16,6 +16,8 @@ const ART: &str = r#"
 |_| |_|\___/ \___/|_|\_\  |_|    \___/ \_____|_|\_\|_____|_| \_\
 "#;
 
+const AUTHOR_LINE: &str = "made by diquu -- made with <3";
+
 pub fn show_intro() {
     let mut stdout = io::stdout();
     if terminal::enable_raw_mode().is_ok() {
@@ -48,6 +50,7 @@ pub fn show_intro() {
         println!("{ART}");
     }
 
+    println!("{AUTHOR_LINE}");
     println!("                 WINDOWS PROCESS INSPECTION");
     println!("                 Press any key or click to skip the intro.\n");
 }
