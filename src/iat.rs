@@ -20,6 +20,24 @@ pub struct IatFinding {
     pub api: &'static str,
 }
 
+#[derive(Debug, Default)]
+pub struct IatScanReport {
+    pub snapshot_available: bool,
+    pub modules_seen: usize,
+    pub modules_parsed: usize,
+    pub modules_unparsed: usize,
+    pub ntdll_available: bool,
+    pub apis_resolved: usize,
+    pub findings: Vec<IatFinding>,
+    pub issue: Option<&'static str>,
+}
+
+impl IatScanReport {
+    pub fn is_complete(&self) -> bool {
+        self.issue.is_none()
+    }
+}
+
 fn read_remote(handle: HANDLE, address: usize, len: usize) -> Option<Vec<u8>> {
     if address == 0 || len == 0 || len > 1024 * 1024 {
         return None;
@@ -242,13 +260,10 @@ fn find_export(handle: HANDLE, image: Pe64, wanted: &str) -> Option<u32> {
 
 fn inspect_module(
     handle: HANDLE,
-    module_base: usize,
+    image: Pe64,
     expected: &[(&'static str, usize)],
 ) -> Vec<IatFinding> {
     let mut findings = Vec::new();
-    let Some(image) = pe64(handle, module_base) else {
-        return findings;
-    };
     if image.import_rva == 0 || image.import_size < 20 {
         return findings;
     }
@@ -347,12 +362,15 @@ impl Drop for ModuleSnapshot {
     }
 }
 
-pub fn scan_process(handle: HANDLE, pid: u32) -> Vec<IatFinding> {
+pub fn scan_process(handle: HANDLE, pid: u32) -> IatScanReport {
+    let mut report = IatScanReport::default();
     let raw_snapshot =
         unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid) };
     if raw_snapshot == INVALID_HANDLE_VALUE {
-        return Vec::new();
+        report.issue = Some("Module snapshot could not be created.");
+        return report;
     }
+    report.snapshot_available = true;
     let snapshot = ModuleSnapshot(raw_snapshot);
 
     let mut modules = Vec::new();
@@ -360,32 +378,50 @@ pub fn scan_process(handle: HANDLE, pid: u32) -> Vec<IatFinding> {
     entry.dwSize = std::mem::size_of::<MODULEENTRY32W>() as u32;
 
     unsafe {
-        if Module32FirstW(snapshot.0, &mut entry) != 0 {
-            loop {
-                let end = entry
-                    .szModule
-                    .iter()
-                    .position(|character| *character == 0)
-                    .unwrap_or(entry.szModule.len());
-                let name = String::from_utf16_lossy(&entry.szModule[..end]);
-                modules.push((name, entry.modBaseAddr as usize));
+        if Module32FirstW(snapshot.0, &mut entry) == 0 {
+            report.issue = Some("Module enumeration could not be started.");
+            return report;
+        }
 
-                if Module32NextW(snapshot.0, &mut entry) == 0 {
-                    break;
-                }
+        loop {
+            let end = entry
+                .szModule
+                .iter()
+                .position(|character| *character == 0)
+                .unwrap_or(entry.szModule.len());
+            let name = String::from_utf16_lossy(&entry.szModule[..end]);
+            modules.push((name, entry.modBaseAddr as usize));
+
+            if Module32NextW(snapshot.0, &mut entry) == 0 {
+                break;
             }
         }
     }
 
-    let Some((_, ntdll_base)) = modules
+    report.modules_seen = modules.len();
+    if modules.is_empty() {
+        report.issue = Some("Module enumeration returned no modules.");
+        return report;
+    }
+
+    let mut parsed_modules = Vec::new();
+    for (name, base) in modules {
+        if let Some(image) = pe64(handle, base) {
+            report.modules_parsed += 1;
+            parsed_modules.push((name, image));
+        } else {
+            report.modules_unparsed += 1;
+        }
+    }
+
+    let Some((_, ntdll)) = parsed_modules
         .iter()
         .find(|(name, _)| name.eq_ignore_ascii_case("ntdll.dll"))
     else {
-        return Vec::new();
+        report.issue = Some("Loaded ntdll.dll could not be located or parsed.");
+        return report;
     };
-    let Some(ntdll) = pe64(handle, *ntdll_base) else {
-        return Vec::new();
-    };
+    report.ntdll_available = true;
 
     let apis: &[&'static str] = &[
         "NtCreateFile",
@@ -398,20 +434,28 @@ pub fn scan_process(handle: HANDLE, pid: u32) -> Vec<IatFinding> {
     let expected: Vec<(&'static str, usize)> = apis
         .iter()
         .filter_map(|api| {
-            find_export(handle, ntdll, api)
+            find_export(handle, *ntdll, api)
                 .and_then(|rva| ntdll.base.checked_add(rva as usize))
                 .map(|address| (*api, address))
         })
         .collect();
+    report.apis_resolved = expected.len();
     if expected.is_empty() {
-        return Vec::new();
+        report.issue = Some("No configured ntdll exports could be resolved.");
+        return report;
     }
 
-    let mut findings = Vec::new();
-    for (_, base) in modules {
-        findings.extend(inspect_module(handle, base, &expected));
+    for (_, image) in parsed_modules {
+        report.findings.extend(inspect_module(handle, image, &expected));
     }
-    findings
+
+    if report.modules_unparsed > 0 {
+        report.issue = Some("One or more loaded modules could not be parsed.");
+    } else if report.apis_resolved != apis.len() {
+        report.issue = Some("One or more configured ntdll exports could not be resolved.");
+    }
+
+    report
 }
 
 #[cfg(test)]
