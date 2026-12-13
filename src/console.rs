@@ -1,27 +1,75 @@
-use std::fmt::Write as FmtWrite;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crossterm::{
-    cursor::{Hide, Show},
+    cursor::{Hide, MoveTo, Show},
     event::{
         self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind, MouseButton,
         MouseEventKind,
     },
-    execute,
-    style::ResetColor,
+    execute, queue,
+    style::{Color, Print, ResetColor, SetForegroundColor},
     terminal::{self, Clear, ClearType},
 };
-use windows_sys::Win32::System::Console::{
-    GetConsoleMode, GetStdHandle, SetConsoleMode, ENABLE_VIRTUAL_TERMINAL_PROCESSING,
-    STD_OUTPUT_HANDLE,
+use windows_sys::Win32::{
+    Foundation::HANDLE,
+    System::Console::{
+        GetConsoleMode, GetStdHandle, SetConsoleMode, ENABLE_VIRTUAL_TERMINAL_PROCESSING,
+        STD_OUTPUT_HANDLE,
+    },
 };
 
-const AUTHOR_LINE: &str = "made by diquu -- made with <3";
 const FPS: Duration = Duration::from_millis(33);
 const ANIMATION_LENGTH: f32 = 10.5;
 const GLITCH_GLYPHS: &[u8] = b"0123456789[]{}!?<>/\\|#$%&";
 const SHADE: &[u8] = b".,:-~=+*x%#@";
+
+static ANSI_OUTPUT_ENABLED: AtomicBool = AtomicBool::new(false);
+
+pub struct VirtualTerminalMode {
+    handle: HANDLE,
+    original_mode: u32,
+}
+
+impl VirtualTerminalMode {
+    pub fn enable() -> Option<Self> {
+        let handle = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
+        if handle.is_null() {
+            return None;
+        }
+
+        let mut original_mode = 0u32;
+        if unsafe { GetConsoleMode(handle, &mut original_mode) } == 0 {
+            return None;
+        }
+
+        if unsafe {
+            SetConsoleMode(
+                handle,
+                original_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING,
+            )
+        } == 0
+        {
+            return None;
+        }
+
+        ANSI_OUTPUT_ENABLED.store(true, Ordering::Relaxed);
+        Some(Self {
+            handle,
+            original_mode,
+        })
+    }
+}
+
+impl Drop for VirtualTerminalMode {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = SetConsoleMode(self.handle, self.original_mode);
+        }
+        ANSI_OUTPUT_ENABLED.store(false, Ordering::Relaxed);
+    }
+}
 
 const FONT: [(&str, [&str; 7]); 8] = [
     (
@@ -143,29 +191,24 @@ impl Logo {
 }
 
 pub fn show_intro() {
+    if !ANSI_OUTPUT_ENABLED.load(Ordering::Relaxed) {
+        return;
+    }
+
     let mut stdout = io::stdout();
     let (columns, rows) = terminal::size().unwrap_or((100, 30));
-    let width = usize::from(columns).clamp(72, 140);
-    let height = usize::from(rows).clamp(24, 42);
+    let width = usize::from(columns).max(1);
+    let height = usize::from(rows).max(1);
     let logo = Logo::new();
     let raw_mode = terminal::enable_raw_mode().is_ok();
-    let output_handle = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
-    let mut original_output_mode = 0u32;
-    let output_mode_saved =
-        unsafe { GetConsoleMode(output_handle, &mut original_output_mode) } != 0;
 
-    if output_mode_saved {
-        unsafe {
-            let _ = SetConsoleMode(
-                output_handle,
-                original_output_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING,
-            );
-        }
-    }
-
-    if raw_mode {
-        let _ = execute!(stdout, EnableMouseCapture, Hide);
-    }
+    let _ = execute!(
+        stdout,
+        EnableMouseCapture,
+        Hide,
+        Clear(ClearType::All),
+        MoveTo(0, 0)
+    );
 
     let started = Instant::now();
     loop {
@@ -179,24 +222,21 @@ pub fn show_intro() {
         }
 
         let frame = make_frame(elapsed, width, height, &logo);
-        let _ = stdout.write_all(frame.as_bytes());
-        let _ = stdout.flush();
+        let _ = render_frame(&mut stdout, &frame, width, height);
         std::thread::sleep(FPS);
     }
 
+    let _ = execute!(
+        stdout,
+        Show,
+        DisableMouseCapture,
+        ResetColor,
+        Clear(ClearType::All),
+        MoveTo(0, 0)
+    );
     if raw_mode {
-        let _ = execute!(stdout, Show, DisableMouseCapture, ResetColor);
         let _ = terminal::disable_raw_mode();
     }
-    if output_mode_saved {
-        unsafe {
-            let _ = SetConsoleMode(output_handle, original_output_mode);
-        }
-    }
-
-    let _ = execute!(stdout, Clear(ClearType::All));
-    println!("{AUTHOR_LINE}");
-    println!();
     let _ = stdout.flush();
 }
 
@@ -218,7 +258,7 @@ fn should_skip() -> bool {
     }
 }
 
-fn make_frame(time: f32, width: usize, height: usize, logo: &Logo) -> String {
+fn make_frame(time: f32, width: usize, height: usize, logo: &Logo) -> Vec<Cell> {
     let mut cells = vec![Cell::default(); width * height];
     let center_x = width as f32 * 0.5;
     let center_y = height as f32 * 0.5;
@@ -259,7 +299,7 @@ fn make_frame(time: f32, width: usize, height: usize, logo: &Logo) -> String {
         std::f32::consts::TAU * (smoothstep(1.3, 4.3, time) + smoothstep(6.0, 7.8, time) * 0.65);
     let breath = 1.0 + 0.012 * (time * 1.7).sin();
 
-    for (index, pixel) in logo.pixels.iter().enumerate() {
+    for pixel in &logo.pixels {
         let target_x = origin_x + pixel.x * scale_x;
         let target_y = origin_y + pixel.y;
         let nx = (target_x - center_x) / (logo.width * scale_x * 0.5).max(1.0);
@@ -348,7 +388,6 @@ fn make_frame(time: f32, width: usize, height: usize, logo: &Logo) -> String {
             );
         }
 
-        let _ = index;
     }
 
     draw_stars(&mut cells, width, height, time);
@@ -381,21 +420,63 @@ fn make_frame(time: f32, width: usize, height: usize, logo: &Logo) -> String {
         }
     }
 
-    let mut output = String::with_capacity(width * height * 24);
-    output.push_str("\x1b[H\x1b[2J");
+    cells
+}
+
+
+fn render_frame(
+    stdout: &mut io::Stdout,
+    cells: &[Cell],
+    width: usize,
+    height: usize,
+) -> io::Result<()> {
     for y in 0..height {
+        queue!(stdout, MoveTo(0, y as u16))?;
+
+        let mut active_color: Option<(u8, u8, u8)> = None;
+        let mut color_initialized = false;
+        let mut segment = String::with_capacity(width);
+
         for x in 0..width {
             let cell = cells[y * width + x];
-            if cell.glyph == b' ' {
-                output.push(' ');
-            } else {
-                let (r, g, b) = cell.rgb;
-                let _ = write!(output, "\x1b[38;2;{r};{g};{b}m{}", cell.glyph as char);
+            let next_color = (cell.glyph != b' ').then_some(cell.rgb);
+
+            if color_initialized && next_color != active_color {
+                write_segment(stdout, &segment, active_color)?;
+                segment.clear();
             }
+
+            active_color = next_color;
+            color_initialized = true;
+            segment.push(cell.glyph as char);
         }
-        output.push_str("\x1b[0m\r\n");
+
+        write_segment(stdout, &segment, active_color)?;
+        queue!(stdout, ResetColor)?;
     }
-    output
+
+    stdout.flush()
+}
+
+fn write_segment(
+    stdout: &mut io::Stdout,
+    text: &str,
+    color: Option<(u8, u8, u8)>,
+) -> io::Result<()> {
+    if text.is_empty() {
+        return Ok(());
+    }
+
+    if let Some((r, g, b)) = color {
+        queue!(
+            stdout,
+            SetForegroundColor(Color::Rgb { r, g, b }),
+            Print(text)
+        )?;
+    } else {
+        queue!(stdout, ResetColor, Print(text))?;
+    }
+    Ok(())
 }
 
 fn draw_stars(cells: &mut [Cell], width: usize, height: usize, time: f32) {
@@ -527,19 +608,23 @@ impl ProgressBar {
 
 pub fn wait_for_exit() {
     println!();
-    let mut stdout = io::stdout();
-    let _ = execute!(
-        stdout,
-        crossterm::style::SetForegroundColor(crossterm::style::Color::DarkGrey),
-        crossterm::style::Print("  Press any key to close."),
-        ResetColor
-    );
-    let _ = stdout.flush();
+    if ANSI_OUTPUT_ENABLED.load(Ordering::Relaxed) {
+        let mut stdout = io::stdout();
+        let _ = execute!(
+            stdout,
+            SetForegroundColor(Color::DarkGrey),
+            Print("  Press any key to exit..."),
+            ResetColor
+        );
+        let _ = stdout.flush();
+    } else {
+        print!("  Press Enter to exit...");
+        let _ = io::stdout().flush();
+    }
 
     if !wait_for_console_key() {
-        loop {
-            std::thread::park();
-        }
+        let mut input = [0u8; 1];
+        let _ = io::stdin().read(&mut input);
     }
     println!();
 }
