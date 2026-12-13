@@ -1,18 +1,32 @@
 # HOOK FUCKER
 
-Yeah, hook fucker for Windows services and artifacts: Prefetch, USN Journal, Amcache, DPS, DiagTrack and related system components.
+A Windows-only, read-only process and memory inspection tool focused on hook detection and forensic context.
 
-## v0.3 — process and memory inspection
+## Running
 
-This release adds a read-only Windows process scanner:
+Run the executable directly:
 
-- Enumerates processes with the Toolhelp API.
-- Attempts read-only process access using `PROCESS_QUERY_INFORMATION | PROCESS_VM_READ`.
-- Walks committed memory regions with `VirtualQueryEx`.
-- Reads executable regions with `ReadProcessMemory`.
-- Checks region prefixes for a small set of jump and trampoline signatures.
-- Enumerates loaded modules and inspects PE import tables for redirected `ntdll!NtCreateFile` IAT entries, matching the Prefetch-hook technique found in the supplied sample. It covers `NtCreateFile`, `NtOpenFile`, `NtQueryAttributesFile`, `NtQueryDirectoryFile`, `NtReadFile` and `NtWriteFile` imports from `ntdll.dll.
-- Displays results directly in the CLI. There is no JSON output mode.
+```powershell
+.\hook-fucker.exe
+```
+
+There are no command-line options or arguments. The program starts with the HOOK FUCKER ASCII intro. Press any key or click in the console to skip the animation. A process-scan progress bar appears immediately afterward.
+
+The tool writes findings and the scan summary to the console only. It does not generate JSON, CSV, HTML, or other report export files.
+
+## Current implementation
+
+- Enumerates processes with the Windows Toolhelp API.
+- Opens processes with query and read-only memory rights.
+- Walks committed executable memory regions with `VirtualQueryEx`.
+- Samples up to 1 MiB from the beginning of each executable region.
+- Reports sampled, truncated, partially readable, and unreadable region counts.
+- Recognizes a small set of jump/trampoline signatures at executable-region starts.
+- Resolves RIP-relative `FF 25` pointer slots to their current pointer value when readable.
+- Inspects selected `ntdll.dll` IAT imports: `NtCreateFile`, `NtOpenFile`, `NtQueryAttributesFile`, `NtQueryDirectoryFile`, `NtReadFile`, and `NtWriteFile`.
+- Reports inaccessible processes separately from inspected processes.
+- Keeps the process snapshot handle under RAII ownership.
+- Exposes scanner modules as a library so Windows integration tests can exercise the live process APIs.
 
 ## Build
 
@@ -22,21 +36,21 @@ Use a 64-bit Windows Rust toolchain:
 cargo build --release
 ```
 
-Run from an elevated terminal for broader process visibility:
+Run tests:
 
 ```powershell
-.\target\release\hook-fucker.exe
+cargo test --all-targets -- --test-threads=1
+cargo clippy --all-targets --all-features
 ```
 
-Options:
-
-- `--no-intro`: skip the startup banner.
-- `--all`: include processes that could not be opened.
+GitHub Actions runs the release build, unit tests, read-only dynamic self-inspection tests, and Clippy on Windows.
 
 ## Interpretation and limitations
 
-A jump instruction at the beginning of an executable memory region is a heuristic, not proof of a hook. JIT runtimes, packers, instrumentation, compatibility layers and legitimate security products can produce similar patterns.
+A signature match is a heuristic, not proof of a malicious hook. The current inline scanner checks only the beginning of each sampled executable region; it does not yet disassemble complete functions or compare loaded code with a trusted on-disk image. Regions larger than 1 MiB are sampled from their beginning and are counted as truncated.
 
-The IAT check resolves the loaded `ntdll!NtCreateFile` export and compares matching import slots in loaded PE modules. A redirection is reported for review, not automatically classified as malicious: security products, instrumentation and compatibility software can legitimately intercept this API. The check currently targets this one API and PE32+ modules; it does not yet inspect every file API, parse Prefetch artifacts, compare clean on-disk images with loaded images, disassemble full functions, or attribute every jump target to a known module. Regions larger than 1 MiB are sampled from their beginning. Protected or elevated processes may be inaccessible, and cross-bitness inspection is not implemented.
+The IAT check compares selected import slots with exports resolved from the process's loaded `ntdll.dll`. It does not yet fully attribute redirection targets, model legitimate API wrappers, handle all PE edge cases, or inspect every import. A redirection is a review item, not a maliciousness verdict.
 
-The scanner is read-only. It does not inject code, alter process memory, suspend processes or bypass protected-process restrictions. Windows 64-bit is the intended target.
+Protected processes, access controls, process bitness differences, transient process exit, and unreadable pages can limit coverage. An inaccessible or partially inspected process must never be interpreted as clean.
+
+The scanner is read-only. It does not inject code, modify remote memory, suspend processes, or bypass protected-process restrictions. Prefetch, USN Journal, Amcache, UserAssist, BAM, DPS, DiagTrack, and SearchIndexer parsers are not yet implemented in this repository.
