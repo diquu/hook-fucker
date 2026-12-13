@@ -8,7 +8,7 @@ use windows_sys::Win32::{
     },
 };
 
-const SC_ENUM_PROCESS_INFO: u32 = 0;
+const SC_ENUM_PROCESS_INFO: i32 = 0;
 const SERVICE_WIN32: u32 = 0x30;
 const SERVICE_STATE_ALL: u32 = 0x03;
 const MAX_SERVICE_BUFFER: usize = 256 * 1024;
