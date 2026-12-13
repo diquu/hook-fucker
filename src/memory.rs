@@ -35,6 +35,10 @@ pub struct ScanReport {
     pub architecture_check_failed: bool,
     pub process_image_path: Option<String>,
     pub regions_scanned: usize,
+    pub regions_truncated: usize,
+    pub regions_partial: usize,
+    pub regions_unreadable: usize,
+    pub bytes_read: usize,
     pub iat_checked: bool,
     pub iat_complete: bool,
     pub iat_modules_seen: usize,
@@ -59,6 +63,8 @@ pub enum RedirectClass {
     ExternalModule,
     Unattributed,
 }
+
+const MAX_REGION_SAMPLE: usize = 1024 * 1024;
 
 const RUNTIME_MODULES: &[&str] = &[
     "coreclr.dll",
@@ -209,11 +215,33 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
                 break;
             }
 
-            // Executable pages are inventoried, not signature-scanned at arbitrary
-            // page boundaries. JIT code, runtime stubs and page padding routinely
-            // begin with branch opcodes and are not hook evidence by themselves.
+            // Sample executable pages for coverage metrics, but do not interpret
+            // the first bytes of an arbitrary page as a hook. JIT stubs, runtime
+            // dispatch and page padding commonly start with branch instructions.
             if mbi.State == MEM_COMMIT && is_executable(mbi.Protect) {
                 report.regions_scanned += 1;
+                let read_len = size.min(MAX_REGION_SAMPLE);
+                if size > read_len {
+                    report.regions_truncated += 1;
+                }
+
+                let mut buffer = vec![0u8; read_len];
+                let mut bytes_read = 0usize;
+                let ok = windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory(
+                    handle.0,
+                    base as *const _,
+                    buffer.as_mut_ptr().cast(),
+                    read_len,
+                    &mut bytes_read,
+                );
+
+                report.bytes_read = report.bytes_read.saturating_add(bytes_read);
+                if bytes_read > 0 && bytes_read < read_len {
+                    report.regions_partial += 1;
+                }
+                if bytes_read == 0 || (ok == 0 && bytes_read < 6) {
+                    report.regions_unreadable += 1;
+                }
             }
 
             address = next;
