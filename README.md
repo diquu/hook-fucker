@@ -27,6 +27,7 @@ The tool writes findings and the scan summary to the console only. It does not g
 - Captures loaded module names, paths, base addresses, and sizes for IAT analysis.
 - Attributes inline and IAT redirection destinations to a loaded module when the address falls within a known module range.
 - Reports inaccessible processes separately from inspected processes.
+- Detects WOW64 processes and skips them explicitly because x86 memory decoding is not implemented yet.
 - Reports whether the IAT module snapshot, PE module parsing, selected ntdll exports, and import tables were fully inspected; incomplete collection is not reported as a clean result.
 - Keeps process and module snapshot handles under RAII ownership.
 - Exposes scanner modules as a library so Windows integration tests can exercise the live process APIs.
@@ -54,6 +55,6 @@ A signature match is a heuristic, not proof of a malicious hook. The current inl
 
 The IAT check compares selected import slots with exports resolved from the process's loaded `ntdll.dll`. Module snapshot failures, unparsed modules, import-table read failures, and unresolved API exports are surfaced as incomplete coverage. The parser rejects malformed or out-of-image ranges rather than treating them as clean. Redirection targets are attributed to a loaded module when possible; an unattributed target is not automatically malicious and may be private executable memory, JIT code, or another mapping. The scanner does not yet model every legitimate API wrapper, support every import-table variant, or inspect every API. A redirection is a review item, not a maliciousness verdict.
 
-Protected processes, access controls, process bitness differences, transient process exit, and unreadable pages can limit coverage. An inaccessible or partially inspected process must never be interpreted as clean.
+Protected processes, access controls, process bitness differences, transient process exit, and unreadable pages can limit coverage. WOW64 processes are identified and skipped instead of being decoded with x64 assumptions. An inaccessible or partially inspected process must never be interpreted as clean.
 
 The scanner is read-only. It does not inject code, modify remote memory, suspend processes, or bypass protected-process restrictions. Prefetch, USN Journal, Amcache, UserAssist, BAM, DPS, DiagTrack, and SearchIndexer parsers are not yet implemented in this repository.
