@@ -394,7 +394,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn same_install_directory_is_classified_as_application_bundle() {
         assert_eq!(
