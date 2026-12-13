@@ -1,7 +1,4 @@
-use embed_manifest::{
-    embed_manifest,
-    manifest::ExecutionLevel,
-    new_manifest,
+use embed_manifest::{embed_manifest, manifest::ExecutionLevel, new_manifest};
 };
 
 fn main() {
