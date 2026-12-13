@@ -28,7 +28,7 @@ jobs:
       - name: Verify administrator UAC manifest
         shell: pwsh
         run: |
-          $sdkRoot = Join-Path $env:ProgramFiles(x86) "Windows Kits\10\bin"
+          $sdkRoot = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin"
           $mt = Get-ChildItem -Path $sdkRoot -Filter mt.exe -Recurse | Sort-Object FullName -Descending | Select-Object -First 1
           if (-not $mt) { throw "Windows SDK mt.exe was not found." }
           $manifestPath = Join-Path $env:RUNNER_TEMP "hook-fucker.manifest"
