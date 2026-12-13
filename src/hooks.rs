@@ -67,10 +67,7 @@ pub fn inspect_at(bytes: &[u8], address: u64) -> Vec<HookMatch> {
             target: Some(target),
             target_kind: TargetKind::Absolute,
         });
-    } else if code.len() >= 13
-        && code[0..2] == [0x49, 0xBB]
-        && code[10..13] == [0x41, 0xFF, 0xE3]
-    {
+    } else if code.len() >= 13 && code[0..2] == [0x49, 0xBB] && code[10..13] == [0x41, 0xFF, 0xE3] {
         let target = u64::from_le_bytes(code[2..10].try_into().unwrap());
         hits.push(HookMatch {
             severity: "REVIEW",
