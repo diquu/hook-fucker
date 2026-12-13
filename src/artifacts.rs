@@ -329,8 +329,12 @@ fn assess_one(
             .filter(|finding| is_interception_evidence(finding))
         {
             evidence.push(format!(
-                "{} in {} (PID {}): {}",
-                finding.api, process.name, process.pid, finding.description
+                "{} in {} (PID {}): {} -> {}",
+                finding.api,
+                process.name,
+                process.pid,
+                finding.library,
+                finding.target_module.as_deref().unwrap_or("unattributed")
             ));
         }
 
@@ -400,14 +404,24 @@ fn assess_one(
 }
 
 fn is_interception_evidence(finding: &Finding) -> bool {
-    // NTDLL's own internal branch stubs are not treated as third-party interception.
-    if finding.severity == "REDIRECT"
-        && finding
+    if finding.severity == "REDIRECT" {
+        let source = finding.library.to_ascii_lowercase();
+        let target = finding
             .target_module
             .as_deref()
-            .is_some_and(|module| module.eq_ignore_ascii_case("ntdll.dll"))
-    {
-        return false;
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+
+        // Advapi32 registry exports commonly forward to their real KernelBase
+        // implementations. KernelBase wrappers also dispatch into lower-level
+        // Windows modules. These OS-to-OS transfers are not third-party hooks.
+        if source == target
+            || (source == "advapi32.dll" && target == "kernelbase.dll")
+            || (source == "kernelbase.dll"
+                && matches!(target.as_str(), "kernel32.dll" | "ntdll.dll"))
+        {
+            return false;
+        }
     }
 
     matches!(finding.severity, "REDIRECT" | "IAT")
@@ -495,6 +509,7 @@ mod tests {
         report.findings.push(Finding {
             severity: "REDIRECT",
             api: "NtOpenKey",
+            library: "ntdll.dll".to_string(),
             description: "ntdll!NtOpenKey: test redirect".to_string(),
             address: 0x1000,
             target: Some(0x2000),
@@ -511,6 +526,40 @@ mod tests {
 
         assert_eq!(userassist.status, ArtifactStatus::Hooked);
         assert_eq!(userassist.evidence.len(), 1);
+    }
+
+    #[test]
+    fn advapi32_to_kernelbase_registry_forwarding_is_not_a_third_party_hook() {
+        let finding = Finding {
+            severity: "REDIRECT",
+            api: "RegOpenKeyExW",
+            library: "advapi32.dll".to_string(),
+            description: "known OS forwarding thunk".to_string(),
+            address: 0x1000,
+            target: Some(0x2000),
+            target_slot: None,
+            target_module: Some("kernelbase.dll".to_string()),
+            target_module_path: Some("C:\\\\Windows\\\\System32\\\\KernelBase.dll".to_string()),
+        };
+
+        assert!(!is_interception_evidence(&finding));
+    }
+
+    #[test]
+    fn third_party_redirect_from_kernelbase_is_interception_evidence() {
+        let finding = Finding {
+            severity: "REDIRECT",
+            api: "RegQueryValueExW",
+            library: "kernelbase.dll".to_string(),
+            description: "third-party detour".to_string(),
+            address: 0x1000,
+            target: Some(0x2000),
+            target_slot: None,
+            target_module: Some("sample-hook.dll".to_string()),
+            target_module_path: Some("C:\\\\sample-hook.dll".to_string()),
+        };
+
+        assert!(is_interception_evidence(&finding));
     }
 
     #[test]
