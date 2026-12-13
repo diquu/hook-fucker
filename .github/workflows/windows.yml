@@ -1,5 +1,5 @@
 name: Windows Static and Dynamic CI
-run-name: HOOK FUCKER validation - IAT coverage - completeness tests - module attribution - attribution formatting - WOW64 checks - architecture formatting
+run-name: HOOK FUCKER validation - IAT coverage - completeness tests - module attribution - attribution formatting - WOW64 checks - architecture formatting - API entrypoints
 
 on:
   push:
