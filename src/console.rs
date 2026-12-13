@@ -90,6 +90,26 @@ pub fn print_scan_header(total: usize) {
     println!();
 }
 
+pub fn print_process_header(name: &str, pid: u32) {
+    let mut stdout = io::stdout();
+    let _ = execute!(
+        stdout,
+        SetForegroundColor(Color::Yellow),
+        Print(format!("\\r\\n  PROCESS  {name}  (PID {pid})\\r\\n")),
+        ResetColor
+    );
+}
+
+pub fn print_section(title: &str) {
+    let mut stdout = io::stdout();
+    let _ = execute!(
+        stdout,
+        SetForegroundColor(Color::Green),
+        Print(format!("\\r\\n  {title}\\r\\n")),
+        ResetColor
+    );
+}
+
 pub fn print_error(message: &str) {
     let mut stdout = io::stdout();
     let _ = execute!(
