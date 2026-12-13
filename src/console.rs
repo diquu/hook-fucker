@@ -582,11 +582,10 @@ impl ProgressBar {
 
     pub fn update(&self, completed: usize, label: &str, pid: u32) {
         let completed = completed.min(self.total);
-        let percent = if self.total == 0 {
-            100
-        } else {
-            completed.saturating_mul(100) / self.total
-        };
+        let percent = completed
+            .saturating_mul(100)
+            .checked_div(self.total)
+            .unwrap_or(100);
         let columns = terminal::size()
             .map(|(width, _)| usize::from(width))
             .unwrap_or(100)
