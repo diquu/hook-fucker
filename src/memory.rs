@@ -5,7 +5,7 @@ use crate::{
 };
 use anyhow::Result;
 use windows_sys::Win32::{
-    Foundation::CloseHandle,
+    Foundation::{CloseHandle, HANDLE},
     System::{
         Memory::{
             VirtualQueryEx, MEMORY_BASIC_INFORMATION, MEM_COMMIT, PAGE_EXECUTE, PAGE_EXECUTE_READ,
@@ -49,7 +49,7 @@ fn is_executable(protect: u32) -> bool {
 }
 
 unsafe fn read_remote_pointer(
-    handle: windows_sys::Win32::Foundation::HANDLE,
+    handle: HANDLE,
     address: usize,
 ) -> Option<u64> {
     if address == 0 {
@@ -69,24 +69,35 @@ unsafe fn read_remote_pointer(
     (ok != 0 && bytes_read == std::mem::size_of::<u64>()).then_some(value)
 }
 
+struct ProcessHandle(HANDLE);
+
+impl Drop for ProcessHandle {
+    fn drop(&mut self) {
+        unsafe {
+            CloseHandle(self.0);
+        }
+    }
+}
+
 pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
     unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, 0, process.pid);
+        let raw_handle = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, 0, process.pid);
 
-        if handle.is_null() {
+        if raw_handle.is_null() {
             return Ok(ScanReport {
                 inaccessible: true,
                 ..Default::default()
             });
         }
 
+        let handle = ProcessHandle(raw_handle);
         let mut report = ScanReport::default();
         let mut address = 0usize;
         let mut mbi: MEMORY_BASIC_INFORMATION = std::mem::zeroed();
         let mbi_size = std::mem::size_of::<MEMORY_BASIC_INFORMATION>();
 
         loop {
-            let queried = VirtualQueryEx(handle, address as *const _, &mut mbi, mbi_size);
+            let queried = VirtualQueryEx(handle.0, address as *const _, &mut mbi, mbi_size);
             if queried == 0 {
                 break;
             }
@@ -108,7 +119,7 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
                 let mut buffer = vec![0u8; read_len];
                 let mut bytes_read = 0usize;
                 let ok = windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory(
-                    handle,
+                    handle.0,
                     base as *const _,
                     buffer.as_mut_ptr().cast(),
                     read_len,
@@ -129,7 +140,7 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
                             TargetKind::IndirectSlot => {
                                 let slot = hit.target;
                                 let destination = slot
-                                    .and_then(|value| read_remote_pointer(handle, value as usize));
+                                    .and_then(|value| read_remote_pointer(handle.0, value as usize));
                                 (destination, slot)
                             }
                             TargetKind::Unresolved => (None, None),
@@ -150,7 +161,7 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
             address = next;
         }
 
-        let iat_hits = iat::scan_process(handle, process.pid);
+        let iat_hits = iat::scan_process(handle.0, process.pid);
         report.iat_hooks_found = iat_hits.len();
         for hit in iat_hits {
             report.findings.push(Finding {
@@ -165,7 +176,6 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
             });
         }
 
-        CloseHandle(handle);
         Ok(report)
     }
 }
