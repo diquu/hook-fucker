@@ -23,6 +23,7 @@ pub struct Finding {
     pub target: Option<u64>,
     pub target_slot: Option<u64>,
     pub target_module: Option<String>,
+    pub target_module_path: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -32,6 +33,7 @@ pub struct ScanReport {
     pub architecture_checked: bool,
     pub unsupported_bitness: bool,
     pub architecture_check_failed: bool,
+    pub process_image_path: Option<String>,
     pub regions_scanned: usize,
     pub iat_checked: bool,
     pub iat_complete: bool,
@@ -52,6 +54,7 @@ pub struct ScanReport {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RedirectClass {
     ProcessLocal,
+    ApplicationBundle,
     RuntimeDispatch,
     ExternalModule,
     Unattributed,
@@ -74,13 +77,24 @@ const RUNTIME_MODULES: &[&str] = &[
     "vcruntime140.dll",
 ];
 
-pub fn classify_redirect(process_name: &str, target_module: Option<&str>) -> RedirectClass {
+pub fn classify_redirect(
+    process_name: &str,
+    process_path: Option<&str>,
+    target_module: Option<&str>,
+    target_path: Option<&str>,
+) -> RedirectClass {
     let Some(target_module) = target_module else {
         return RedirectClass::Unattributed;
     };
 
     if target_module.eq_ignore_ascii_case(process_name) {
         return RedirectClass::ProcessLocal;
+    }
+
+    if let (Some(process_path), Some(target_path)) = (process_path, target_path) {
+        if same_directory(process_path, target_path) {
+            return RedirectClass::ApplicationBundle;
+        }
     }
 
     if RUNTIME_MODULES
@@ -91,6 +105,18 @@ pub fn classify_redirect(process_name: &str, target_module: Option<&str>) -> Red
     }
 
     RedirectClass::ExternalModule
+}
+
+fn same_directory(left: &str, right: &str) -> bool {
+    fn parent(path: &str) -> Option<&str> {
+        let end = path.rfind(|character| character == '\\\\' || character == '/')?;
+        Some(&path[..=end])
+    }
+
+    match (parent(left), parent(right)) {
+        (Some(left), Some(right)) => left.eq_ignore_ascii_case(right),
+        _ => false,
+    }
 }
 
 fn is_executable(protect: u32) -> bool {
@@ -121,11 +147,13 @@ unsafe fn read_remote_pointer(handle: HANDLE, address: usize) -> Option<u64> {
     (ok != 0 && bytes_read == std::mem::size_of::<u64>()).then_some(value)
 }
 
-fn module_for_address(address: u64, modules: &[iat::LoadedModule]) -> Option<String> {
+fn module_for_address(address: u64, modules: &[iat::LoadedModule]) -> Option<&iat::LoadedModule> {
     let address = usize::try_from(address).ok()?;
-    modules.iter().find_map(|module| {
-        let end = module.base.checked_add(module.size)?;
-        (module.size > 0 && address >= module.base && address < end).then(|| module.name.clone())
+    modules.iter().find(|module| {
+        let Some(end) = module.base.checked_add(module.size) else {
+            return false;
+        };
+        module.size > 0 && address >= module.base && address < end
     })
 }
 
@@ -192,6 +220,11 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
         }
 
         let iat_report = iat::scan_process(handle.0, process.pid);
+        report.process_image_path = iat_report
+            .modules
+            .iter()
+            .find(|module| module.name.eq_ignore_ascii_case(&process.name))
+            .map(|module| module.path.clone());
         report.iat_checked = true;
         report.iat_complete = iat_report.is_complete();
         report.iat_modules_seen = iat_report.modules_seen;
@@ -239,15 +272,20 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
                     target,
                     target_slot,
                     target_module: None,
+                    target_module_path: None,
                 });
             }
         }
 
         let module_inventory = iat_report.modules;
         for finding in &mut report.findings {
-            finding.target_module = finding
+            if let Some(module) = finding
                 .target
-                .and_then(|target| module_for_address(target, &module_inventory));
+                .and_then(|target| module_for_address(target, &module_inventory))
+            {
+                finding.target_module = Some(module.name.clone());
+                finding.target_module_path = Some(module.path.clone());
+            }
         }
 
         for hit in iat_report.findings {
@@ -260,7 +298,10 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
                 address: hit.slot,
                 target: Some(hit.target),
                 target_slot: None,
-                target_module: module_for_address(hit.target, &module_inventory),
+                target_module: module_for_address(hit.target, &module_inventory)
+                    .map(|module| module.name.clone()),
+                target_module_path: module_for_address(hit.target, &module_inventory)
+                    .map(|module| module.path.clone()),
             });
         }
 
@@ -304,7 +345,7 @@ mod tests {
     #[test]
     fn redirects_into_the_process_image_are_classified_as_local() {
         assert_eq!(
-            classify_redirect("zen.exe", Some("ZEN.EXE")),
+            classify_redirect("zen.exe", None, Some("ZEN.EXE"), None),
             RedirectClass::ProcessLocal
         );
     }
@@ -312,7 +353,7 @@ mod tests {
     #[test]
     fn known_runtime_targets_are_not_classified_as_external() {
         assert_eq!(
-            classify_redirect("app.exe", Some("coreclr.dll")),
+            classify_redirect("app.exe", None, Some("coreclr.dll"), None),
             RedirectClass::RuntimeDispatch
         );
     }
@@ -320,15 +361,29 @@ mod tests {
     #[test]
     fn unrelated_module_targets_require_review() {
         assert_eq!(
-            classify_redirect("app.exe", Some("ksandbox.dll")),
+            classify_redirect("app.exe", None, Some("ksandbox.dll"), None),
             RedirectClass::ExternalModule
+        );
+    }
+
+
+    #[test]
+    fn same_install_directory_is_classified_as_application_bundle() {
+        assert_eq!(
+            classify_redirect(
+                "wpscenter.exe",
+                Some("C:\\\\Program Files\\\\WPS\\\\wpscenter.exe"),
+                Some("ksandbox.dll"),
+                Some("c:\\\\program files\\\\wps\\\\ksandbox.dll")
+            ),
+            RedirectClass::ApplicationBundle
         );
     }
 
     #[test]
     fn unknown_targets_are_not_assumed_clean() {
         assert_eq!(
-            classify_redirect("app.exe", None),
+            classify_redirect("app.exe", None, None, None),
             RedirectClass::Unattributed
         );
     }
