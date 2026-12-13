@@ -492,6 +492,28 @@ mod tests {
     }
 
     #[test]
+    fn default_iat_report_is_not_considered_complete() {
+        assert!(!IatScanReport::default().is_complete());
+    }
+
+    #[test]
+    fn incomplete_import_table_prevents_complete_coverage() {
+        let report = IatScanReport {
+            snapshot_available: true,
+            modules_seen: 1,
+            modules_parsed: 1,
+            modules_unparsed: 0,
+            modules_import_incomplete: 1,
+            ntdll_available: true,
+            apis_resolved: CONFIGURED_API_COUNT,
+            findings: Vec::new(),
+            issue: Some("Import table incomplete."),
+        };
+
+        assert!(!report.is_complete());
+    }
+
+    #[test]
     fn image_ranges_are_bounded() {
         assert_eq!(image_address(test_image(), 0x100, 4), Some(0x1100));
         assert_eq!(image_address(test_image(), 0x1FFF, 1), Some(0x2FFF));
