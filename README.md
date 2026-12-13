@@ -27,7 +27,7 @@ The monitored API families cover file access, registry access, volume control, a
 
 ## Status meanings
 
-- **HOOKED** — a configured API redirection or import-table change was found in a process mapped to that artifact. This is evidence of interception, not proof that a particular file was hidden or that the hook is malicious.
+- **HOOKED** — a configured API redirection or import-table change was found in a process mapped to that artifact. This is evidence of interception, not proof that a particular file was hidden or that the hook is malicious. This version does not trace live API arguments, so it cannot yet identify the exact filename or path a hook suppresses.
 - **CLEAN** — the mapped user-mode process/API scope was inspected and no configured hook indicator was found.
 - **UNKNOWN** — the mapped service or process was unavailable, access or API coverage was incomplete, or kernel-mode visibility is required but unavailable.
 
