@@ -5,7 +5,8 @@ mod console;
 use anyhow::Result;
 #[cfg(windows)]
 use hook_fucker::{
-    artifacts, memory::{self, RedirectClass},
+    artifacts,
+    memory::{self, RedirectClass},
     process::{self, ProcessInfo},
     services::{self, ServiceInfo},
 };
@@ -170,12 +171,8 @@ fn run() -> Result<()> {
 
     progress.finish();
 
-    let artifact_results = artifacts::assess(
-        &processes,
-        &service_list,
-        &scans,
-        service_error.is_none(),
-    );
+    let artifact_results =
+        artifacts::assess(&processes, &service_list, &scans, service_error.is_none());
     console::print_section("ARTIFACT HOOK STATUS");
     for result in &artifact_results {
         println!("  {:<12}: {}", result.name, result.status.label());
@@ -243,7 +240,9 @@ fn run() -> Result<()> {
         println!(
             "VERDICT: HOOK INDICATORS FOUND — {hooked_artifacts} artifact scope(s) contain API interception evidence."
         );
-        println!("A hook indicates interception; it does not by itself prove that a file was hidden.");
+        println!(
+            "A hook indicates interception; it does not by itself prove that a file was hidden."
+        );
     } else if unknown_artifacts > 0 || incomplete > 0 {
         println!(
             "VERDICT: INCONCLUSIVE — {unknown_artifacts} artifact scope(s) lack sufficient coverage."
