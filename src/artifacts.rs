@@ -438,7 +438,9 @@ mod tests {
             ..Default::default()
         };
         for api in USERASSIST_APIS {
-            report.api_entrypoints_checked_names.insert((*api).to_string());
+            report
+                .api_entrypoints_checked_names
+                .insert((*api).to_string());
         }
         report.findings.push(Finding {
             severity: "REDIRECT",
