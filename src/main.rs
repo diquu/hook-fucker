@@ -23,6 +23,7 @@ struct RedirectGroup {
 
 #[cfg(windows)]
 fn main() {
+    let _terminal_mode = console::VirtualTerminalMode::enable();
     if let Err(error) = run() {
         console::print_error(&format!("{error:#}"));
     }
