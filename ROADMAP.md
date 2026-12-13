@@ -76,6 +76,7 @@ This document is the implementation checklist for HOOK FUCKER. Detection changes
 - [ ] Handle forwarded exports.
 - [ ] Handle malformed, truncated, and partially readable images.
 - [ ] Add malformed-PE fixtures and parser fuzz tests.
+- [x] Bound the remote IAT PE parser and surface failed module/import-table inspection as incomplete coverage.
 - [ ] Ensure invalid metadata returns a typed error, not an empty success result.
 
 ## Milestone 4 — Module inventory and attribution
@@ -138,6 +139,7 @@ This document is the implementation checklist for HOOK FUCKER. Detection changes
 
 - [ ] Introduce typed findings and evidence records.
 - [ ] Separate observation, interpretation, severity, and confidence.
+- [x] Track IAT snapshot failures, parsed/unparsed modules, unreadable import tables, and unresolved API exports as coverage limitations.
 - [ ] Track why a detector ran or did not run.
 - [ ] Track why a rule was suppressed or confidence was reduced.
 - [ ] Attribute findings to process, module, region, function, API, and target.
