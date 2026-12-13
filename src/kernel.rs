@@ -332,15 +332,17 @@ fn read_u32(data: &[u8], offset: usize) -> Option<u32> {
 }
 
 fn read_utf16_at(data: &[u8], offset: usize, byte_length: usize) -> Option<String> {
-    if byte_length == 0 || byte_length % 2 != 0 {
+    if byte_length == 0 || !byte_length.is_multiple_of(2) {
         return None;
     }
 
     let end = offset.checked_add(byte_length)?;
     let bytes = data.get(offset..end)?;
     let words: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|chunk| u16::from_le_bytes([chunk[0], chunk[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|chunk| u16::from_le_bytes(*chunk))
         .collect();
     Some(String::from_utf16_lossy(&words))
 }
@@ -412,7 +414,7 @@ pub fn enumerate_filters() -> FilterInventory {
 
     let search = FilterSearch(raw_handle);
     let returned = (bytes_returned as usize).min(MAX_FILTER_BUFFER);
-    if let Some(filter) = parse_filter_information(&unsafe {
+    if let Some(filter) = parse_filter_information(unsafe {
         std::slice::from_raw_parts(storage.as_ptr().cast::<u8>(), returned)
     }) {
         inventory.filters.push(filter);
