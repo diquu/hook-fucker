@@ -229,7 +229,13 @@ mod tests {
     #[test]
     fn driver_service_types_are_distinguished() {
         assert_eq!(driver_kind_name(SERVICE_KERNEL_DRIVER), "KERNEL DRIVER");
-        assert_eq!(driver_kind_name(SERVICE_FILE_SYSTEM_DRIVER), "FILESYSTEM DRIVER");
-        assert_eq!(driver_kind_name(SERVICE_KERNEL_DRIVER | 0x100), "KERNEL DRIVER");
+        assert_eq!(
+            driver_kind_name(SERVICE_FILE_SYSTEM_DRIVER),
+            "FILESYSTEM DRIVER"
+        );
+        assert_eq!(
+            driver_kind_name(SERVICE_KERNEL_DRIVER | 0x100),
+            "KERNEL DRIVER"
+        );
     }
 }

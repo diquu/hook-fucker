@@ -148,14 +148,13 @@ pub fn enumerate_filters() -> FilterInventory {
 
     let search = FilterSearch(raw_handle);
     let returned = (bytes_returned as usize).min(MAX_FILTER_BUFFER);
-    if let Some(filter) = parse_filter_information(
-        &unsafe {
-            std::slice::from_raw_parts(storage.as_ptr().cast::<u8>(), returned)
-        },
-    ) {
+    if let Some(filter) = parse_filter_information(&unsafe {
+        std::slice::from_raw_parts(storage.as_ptr().cast::<u8>(), returned)
+    }) {
         inventory.filters.push(filter);
     } else {
-        inventory.issue = Some("FilterFindFirst returned an invalid filter-information record.".to_string());
+        inventory.issue =
+            Some("FilterFindFirst returned an invalid filter-information record.".to_string());
         return inventory;
     }
 
@@ -192,13 +191,12 @@ pub fn enumerate_filters() -> FilterInventory {
         }
 
         let returned = (bytes_returned as usize).min(MAX_FILTER_BUFFER);
-        let record = unsafe {
-            std::slice::from_raw_parts(storage.as_ptr().cast::<u8>(), returned)
-        };
+        let record = unsafe { std::slice::from_raw_parts(storage.as_ptr().cast::<u8>(), returned) };
         if let Some(filter) = parse_filter_information(record) {
             inventory.filters.push(filter);
         } else {
-            inventory.issue = Some("FilterFindNext returned an invalid filter-information record.".to_string());
+            inventory.issue =
+                Some("FilterFindNext returned an invalid filter-information record.".to_string());
             break;
         }
     }

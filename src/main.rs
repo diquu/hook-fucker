@@ -133,18 +133,22 @@ fn run() -> Result<()> {
     match &driver_error {
         Some(error) => println!("Driver service inventory unavailable: {error}"),
         None => {
-            let running = driver_list.iter().filter(|driver| driver.state == "RUNNING").count();
+            let running = driver_list
+                .iter()
+                .filter(|driver| driver.state == "RUNNING")
+                .count();
             println!(
                 "{} driver services registered; {} report RUNNING",
                 driver_list.len(),
                 running
             );
-            for driver in driver_list.iter().filter(|driver| driver.state == "RUNNING") {
+            for driver in driver_list
+                .iter()
+                .filter(|driver| driver.state == "RUNNING")
+            {
                 println!(
                     "  {:<18} {:<28} {}",
-                    driver.driver_kind,
-                    driver.name,
-                    driver.display_name
+                    driver.driver_kind, driver.name, driver.display_name
                 );
             }
         }
