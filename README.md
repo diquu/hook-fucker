@@ -10,7 +10,7 @@ Run the executable directly:
 .\hook-fucker.exe
 ```
 
-There are no command-line options or arguments. The program starts with the HOOK FUCKER ASCII intro. Press any key or click in the console to skip the animation. A process-scan progress bar appears immediately afterward.
+There are no command-line options or arguments. The program starts with an animated HOOK FUCKER ASCII intro; the process scan does not begin until the intro finishes. Press any key or click in the console to skip it. The scan ends with a keypress prompt so the window stays open and the results remain visible.
 
 The tool writes findings and the scan summary to the console only. It does not generate JSON, CSV, HTML, or other report export files.
 
@@ -48,7 +48,7 @@ cargo test --all-targets -- --test-threads=1
 cargo clippy --all-targets --all-features
 ```
 
-GitHub Actions runs formatting, static analysis, a release build, unit tests, a 50-case read-only Windows dynamic integration suite, artifact upload, and Clippy. Pushing a version tag such as `v0.4.1` triggers a validated Windows release build and publishes `hook-fucker.exe` plus its SHA-256 checksum and formatted release changelog. The release workflow can also be started manually from GitHub Actions with a release tag.
+GitHub Actions runs formatting, static analysis, a release build, unit tests, a 50-case read-only Windows dynamic integration suite, artifact upload, and Clippy. Pushing a version tag such as `v0.1.1` triggers a validated Windows release build and publishes `hook-fucker.exe` plus its SHA-256 checksum and formatted release changelog. The release workflow can also be started manually from GitHub Actions with a release tag.
 
 ## Interpretation and limitations
 
