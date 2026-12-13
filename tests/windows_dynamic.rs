@@ -47,7 +47,10 @@ dynamic_case!(process_snapshot_is_nonempty, {
 dynamic_case!(process_ids_are_unique, {
     let report = live_report();
     let processes = live_processes();
-    let mut ids: Vec<_> = processes.iter().map(|p| p.pid).collect(); ids.sort_unstable(); ids.dedup(); assert_eq!(ids.len(), processes.len());
+    let mut ids: Vec<_> = processes.iter().map(|p| p.pid).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), processes.len());
 });
 
 dynamic_case!(process_ids_are_sorted, {
@@ -71,13 +74,21 @@ dynamic_case!(current_process_has_nonzero_pid, {
 dynamic_case!(current_process_entry_has_name, {
     let report = live_report();
     let processes = live_processes();
-    assert!(processes.iter().any(|p| p.pid == std::process::id() && !p.name.is_empty()));
+    assert!(processes
+        .iter()
+        .any(|p| p.pid == std::process::id() && !p.name.is_empty()));
 });
 
 dynamic_case!(current_process_entry_is_unique, {
     let report = live_report();
     let processes = live_processes();
-    assert_eq!(processes.iter().filter(|p| p.pid == std::process::id()).count(), 1);
+    assert_eq!(
+        processes
+            .iter()
+            .filter(|p| p.pid == std::process::id())
+            .count(),
+        1
+    );
 });
 
 dynamic_case!(enumerator_returns_stable_current_pid, {
@@ -107,7 +118,10 @@ dynamic_case!(self_scan_checks_architecture, {
 dynamic_case!(self_scan_is_not_wow64_on_x64_runner, {
     let report = live_report();
     let processes = live_processes();
-    assert!(!report.unsupported_bitness, "CI must use a native x64 test process");
+    assert!(
+        !report.unsupported_bitness,
+        "CI must use a native x64 test process"
+    );
 });
 
 dynamic_case!(self_scan_has_no_architecture_error, {
@@ -233,19 +247,30 @@ dynamic_case!(iat_redirections_do_not_exceed_import_modules, {
 dynamic_case!(iat_complete_report_has_ntdll, {
     let report = live_report();
     let processes = live_processes();
-    if report.iat_complete { assert!(report.iat_ntdll_available); }
+    if report.iat_complete {
+        assert!(report.iat_ntdll_available);
+    }
 });
 
 dynamic_case!(iat_complete_report_resolves_six_apis, {
     let report = live_report();
     let processes = live_processes();
-    if report.iat_complete { assert_eq!(report.iat_apis_resolved, 6); }
+    if report.iat_complete {
+        assert_eq!(report.iat_apis_resolved, 6);
+    }
 });
 
 dynamic_case!(iat_incomplete_report_has_issue_or_missing_coverage, {
     let report = live_report();
     let processes = live_processes();
-    if !report.iat_complete { assert!(report.iat_issue.is_some() || report.iat_modules_unparsed > 0 || report.iat_modules_import_incomplete > 0 || report.iat_apis_resolved < 6); }
+    if !report.iat_complete {
+        assert!(
+            report.iat_issue.is_some()
+                || report.iat_modules_unparsed > 0
+                || report.iat_modules_import_incomplete > 0
+                || report.iat_apis_resolved < 6
+        );
+    }
 });
 
 dynamic_case!(all_findings_have_nonzero_addresses, {
@@ -263,19 +288,29 @@ dynamic_case!(all_findings_have_review_severity, {
 dynamic_case!(all_module_attributions_have_targets, {
     let report = live_report();
     let processes = live_processes();
-    assert!(report.findings.iter().all(|f| f.target_module.is_none() || f.target.is_some()));
+    assert!(report
+        .findings
+        .iter()
+        .all(|f| f.target_module.is_none() || f.target.is_some()));
 });
 
 dynamic_case!(all_target_addresses_are_nonzero, {
     let report = live_report();
     let processes = live_processes();
-    assert!(report.findings.iter().all(|f| f.target.is_none() || f.target.unwrap() != 0));
+    assert!(report
+        .findings
+        .iter()
+        .all(|f| f.target.is_none() || f.target.unwrap() != 0));
 });
 
 dynamic_case!(iat_findings_have_target_addresses, {
     let report = live_report();
     let processes = live_processes();
-    assert!(report.findings.iter().filter(|f| f.description.contains("IAT entry redirected")).all(|f| f.target.is_some()));
+    assert!(report
+        .findings
+        .iter()
+        .filter(|f| f.description.contains("IAT entry redirected"))
+        .all(|f| f.target.is_some()));
 });
 
 dynamic_case!(inline_findings_are_counted, {
@@ -305,19 +340,26 @@ dynamic_case!(scan_report_has_consistent_architecture_flags, {
 dynamic_case!(unsupported_bitness_has_architecture_checked, {
     let report = live_report();
     let processes = live_processes();
-    if report.unsupported_bitness { assert!(report.architecture_checked); }
+    if report.unsupported_bitness {
+        assert!(report.architecture_checked);
+    }
 });
 
 dynamic_case!(inaccessible_process_has_no_regions, {
     let report = live_report();
     let processes = live_processes();
-    if report.inaccessible { assert_eq!(report.regions_scanned, 0); }
+    if report.inaccessible {
+        assert_eq!(report.regions_scanned, 0);
+    }
 });
 
 dynamic_case!(architecture_failure_is_not_clean, {
     let report = live_report();
     let processes = live_processes();
-    assert!(!report.architecture_check_failed, "architecture API should work on CI runner");
+    assert!(
+        !report.architecture_check_failed,
+        "architecture API should work on CI runner"
+    );
 });
 
 dynamic_case!(scan_report_is_repeatable_for_current_process, {
