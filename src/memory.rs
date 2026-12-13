@@ -1,4 +1,4 @@
-use crate::{hooks, iat, process::ProcessInfo};
+use crate::{hooks::{self, TargetKind}, iat, process::ProcessInfo};
 use anyhow::Result;
 use windows_sys::Win32::{
     Foundation::CloseHandle,
@@ -12,18 +12,24 @@ use windows_sys::Win32::{
     },
 };
 
+const MAX_REGION_SAMPLE: usize = 1024 * 1024;
+
 #[derive(Debug)]
 pub struct Finding {
     pub severity: &'static str,
     pub description: String,
     pub address: usize,
     pub target: Option<u64>,
+    pub target_slot: Option<u64>,
 }
 
 #[derive(Debug, Default)]
 pub struct ScanReport {
     pub inaccessible: bool,
     pub regions_scanned: usize,
+    pub regions_truncated: usize,
+    pub regions_unreadable: usize,
+    pub bytes_read: usize,
     pub iat_hooks_found: usize,
     pub findings: Vec<Finding>,
 }
@@ -36,6 +42,27 @@ fn is_executable(protect: u32) -> bool {
         protect & 0xFF,
         PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY
     )
+}
+
+unsafe fn read_remote_pointer(
+    handle: windows_sys::Win32::Foundation::HANDLE,
+    address: usize,
+) -> Option<u64> {
+    if address == 0 {
+        return None;
+    }
+
+    let mut value = 0u64;
+    let mut bytes_read = 0usize;
+    let ok = windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory(
+        handle,
+        address as *const _,
+        (&mut value as *mut u64).cast(),
+        std::mem::size_of::<u64>(),
+        &mut bytes_read,
+    );
+
+    (ok != 0 && bytes_read == std::mem::size_of::<u64>()).then_some(value)
 }
 
 pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
@@ -78,10 +105,13 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
 
             if mbi.State == MEM_COMMIT && is_executable(mbi.Protect) {
                 report.regions_scanned += 1;
-                let read_len = size.min(1024 * 1024);
+                let read_len = size.min(MAX_REGION_SAMPLE);
+                if size > read_len {
+                    report.regions_truncated += 1;
+                }
+
                 let mut buffer = vec![0u8; read_len];
                 let mut bytes_read = 0usize;
-
                 let ok = windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory(
                     handle,
                     base as *const _,
@@ -90,15 +120,32 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
                     &mut bytes_read,
                 );
 
-                if ok != 0 && bytes_read >= 6 {
+                report.bytes_read = report.bytes_read.saturating_add(bytes_read);
+
+                if bytes_read >= 6 {
                     for hit in hooks::inspect_at(&buffer[..bytes_read], base as u64) {
+                        let (target, target_slot) = match hit.target_kind {
+                            TargetKind::IndirectSlot => {
+                                let slot = hit.target;
+                                let destination = slot.and_then(|value| {
+                                    read_remote_pointer(handle, value as usize)
+                                });
+                                (destination, slot)
+                            }
+                            TargetKind::Unresolved => (None, None),
+                            _ => (hit.target, None),
+                        };
+
                         report.findings.push(Finding {
                             severity: hit.severity,
                             description: hit.description.to_string(),
                             address: base.saturating_add(hit.offset),
-                            target: hit.target,
+                            target,
+                            target_slot,
                         });
                     }
+                } else if ok == 0 || bytes_read == 0 {
+                    report.regions_unreadable += 1;
                 }
             }
 
@@ -110,13 +157,30 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
         for hit in iat_hits {
             report.findings.push(Finding {
                 severity: "REVIEW",
-                description: format!("ntdll!{} IAT entry redirected from loaded ntdll export", hit.api),
+                description: format!(
+                    "ntdll!{} IAT entry redirected from the loaded ntdll export",
+                    hit.api
+                ),
                 address: hit.slot,
                 target: None,
+                target_slot: None,
             });
         }
 
         CloseHandle(handle);
         Ok(report)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn executable_protection_filter_rejects_guarded_and_no_access_pages() {
+        assert!(!is_executable(PAGE_EXECUTE_READ | PAGE_GUARD));
+        assert!(!is_executable(PAGE_NOACCESS));
+        assert!(is_executable(PAGE_EXECUTE_READ));
+        assert!(is_executable(PAGE_EXECUTE_READWRITE));
     }
 }
