@@ -1,58 +1,105 @@
-use std::io::{self, Write};
-use std::time::Duration;
+use std::io::{self, Read, Write};
+use std::time::{Duration, Instant};
 
 use crossterm::{
-    cursor::MoveTo,
-    event::{self, DisableMouseCapture, EnableMouseCapture, Event},
+    cursor::{Hide, MoveTo, Show},
+    event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind},
     execute,
+    style::{Color, Print, ResetColor, SetForegroundColor},
     terminal::{self, Clear, ClearType},
 };
 
-const ART: &str = r#"
- _   _  ___   ___  _  __   _____ _   _  _____ _  __ _____ ____
+const ART: &str = r" _   _  ___   ___  _  __   _____ _   _  _____ _  __ _____ ____
 | | | |/ _ \ / _ \| |/ /  |  ___| | | |/ ____| |/ /| ____|  _ \
-| |_| | | | | | | | ' /   | |_  | | | | |    | ' / |  _| | |_) |
-|  _  | |_| | |_| | . \   |  _| | |_| | |____| . \ | |___|  _ <
-|_| |_|\___/ \___/|_|\_\  |_|    \___/ \_____|_|\_\|_____|_| \_\
-"#;
+| |_| | | | | | | | ' /   | |_  | | | | |    | ' / | |__ | |_) |
+|  _  | |_| | |_| | . \   |  _| | |_| | |____| . \ |___ |  _ <
+|_| |_|\___/ \___/|_|\_\  |_|    \___/ \_____|_|\_\|_____|_| \_\";
 
 const AUTHOR_LINE: &str = "made by diquu -- made with <3";
+const INTRO_LINE_DELAY: Duration = Duration::from_millis(240);
 
-pub fn show_intro() {
+pub fn show_intro(version: &str) {
     let mut stdout = io::stdout();
-    if terminal::enable_raw_mode().is_ok() {
-        let _ = execute!(stdout, EnableMouseCapture);
-        let mut skipped = false;
+    let raw_mode = terminal::enable_raw_mode().is_ok();
 
+    if raw_mode {
+        let _ = execute!(
+            stdout,
+            EnableMouseCapture,
+            Hide,
+            Clear(ClearType::All),
+            MoveTo(0, 0),
+            SetForegroundColor(Color::Cyan),
+            Print("BOOT SEQUENCE // PRESS ANY KEY OR CLICK TO SKIP\r\n\r\n"),
+            ResetColor
+        );
+
+        let mut skipped = false;
         for line in ART.lines() {
-            println!("{line}");
+            let _ = execute!(
+                stdout,
+                SetForegroundColor(Color::Cyan),
+                Print(line),
+                Print("\r\n"),
+                ResetColor
+            );
             let _ = stdout.flush();
 
-            if event::poll(Duration::from_millis(150)).unwrap_or(false) {
-                match event::read() {
-                    Ok(Event::Key(_)) | Ok(Event::Mouse(_)) => {
-                        skipped = true;
-                        break;
-                    }
-                    _ => {}
-                }
+            if wait_for_input(INTRO_LINE_DELAY, true) {
+                skipped = true;
+                break;
             }
         }
 
         if skipped {
-            let _ = execute!(stdout, Clear(ClearType::All), MoveTo(0, 0));
-            println!("{ART}");
+            let _ = execute!(
+                stdout,
+                Clear(ClearType::All),
+                MoveTo(0, 0),
+                SetForegroundColor(Color::Cyan),
+                Print("BOOT SEQUENCE // INTRO SKIPPED\r\n\r\n"),
+                Print(ART),
+                Print("\r\n"),
+                ResetColor
+            );
         }
 
-        let _ = execute!(stdout, DisableMouseCapture);
+        let _ = execute!(stdout, Show, DisableMouseCapture, ResetColor);
         let _ = terminal::disable_raw_mode();
     } else {
-        println!("{ART}");
+        println!("BOOT SEQUENCE // INTRO");
+        println!();
+        for line in ART.lines() {
+            println!("{line}");
+            let _ = stdout.flush();
+            std::thread::sleep(INTRO_LINE_DELAY);
+        }
     }
 
-    println!("{AUTHOR_LINE}");
-    println!("                 WINDOWS PROCESS INSPECTION");
-    println!("                 Press any key or click to skip the intro.\n");
+    println!();
+    println!("  {AUTHOR_LINE}");
+    println!("  WINDOWS PROCESS / MEMORY / HOOK INSPECTOR");
+    println!("  VERSION  {version}                                      MODE  READ-ONLY");
+    println!();
+}
+
+pub fn print_scan_header(total: usize) {
+    println!("  TARGETS   {total} processes discovered");
+    println!("  SCOPE     executable memory, selected ntdll entrypoints, and IAT imports");
+    println!("  ACCESS    read-only; no injection, writes, or process modification");
+    println!();
+}
+
+pub fn print_error(message: &str) {
+    let mut stdout = io::stdout();
+    let _ = execute!(
+        stdout,
+        SetForegroundColor(Color::Red),
+        Print("\r\n  [ERROR] "),
+        Print(message),
+        ResetColor,
+        Print("\r\n")
+    );
 }
 
 pub struct ProgressBar {
@@ -62,23 +109,32 @@ pub struct ProgressBar {
 
 impl ProgressBar {
     pub fn new(total: usize) -> Self {
-        Self { width: 30, total }
+        Self { width: 36, total }
     }
 
     pub fn update(&self, completed: usize, label: &str, pid: u32) {
-        let percent = completed
-            .saturating_mul(100)
-            .checked_div(self.total)
-            .unwrap_or(100);
+        let completed = completed.min(self.total);
+        let percent = if self.total == 0 {
+            100
+        } else {
+            completed.saturating_mul(100) / self.total
+        };
         let filled = percent * self.width / 100;
-        let bar = format!("{}{}", "=".repeat(filled), " ".repeat(self.width - filled));
+        let bar = format!("{}{}", "#".repeat(filled), "-".repeat(self.width - filled));
+        let spinner = ['|', '/', '-', '\\'][completed % 4];
         let name: String = label.chars().take(24).collect();
 
-        print!(
-            "\r[{bar}] {percent:3}%  {completed}/{}  {name} ({pid})",
-            self.total
+        let mut stdout = io::stdout();
+        let _ = execute!(
+            stdout,
+            SetForegroundColor(Color::Cyan),
+            Print(format!(
+                "\r  {spinner} [{bar}] {percent:3}%  {completed:>4}/{:>4}  {:<24}  PID {pid}",
+                self.total, name
+            )),
+            ResetColor
         );
-        let _ = io::stdout().flush();
+        let _ = stdout.flush();
     }
 
     pub fn finish(&self) {
@@ -86,5 +142,52 @@ impl ProgressBar {
             self.update(0, "No processes found", 0);
         }
         println!();
+    }
+}
+
+pub fn wait_for_exit() {
+    println!();
+    let mut stdout = io::stdout();
+    let _ = execute!(
+        stdout,
+        SetForegroundColor(Color::Green),
+        Print("  SCAN COMPLETE"),
+        ResetColor,
+        Print("\r\n  Press any key or click to close this window...")
+    );
+    let _ = stdout.flush();
+
+    if terminal::enable_raw_mode().is_ok() {
+        let _ = execute!(stdout, EnableMouseCapture);
+        let _ = wait_for_input(Duration::from_secs(3600), true);
+        let _ = execute!(stdout, DisableMouseCapture, ResetColor);
+        let _ = terminal::disable_raw_mode();
+    } else {
+        let mut input = String::new();
+        let _ = io::stdin().read_to_string(&mut input);
+    }
+
+    println!();
+}
+
+fn wait_for_input(timeout: Duration, allow_mouse: bool) -> bool {
+    let started = Instant::now();
+
+    loop {
+        let remaining = timeout.saturating_sub(started.elapsed());
+        if remaining.is_zero() {
+            return false;
+        }
+
+        match event::poll(remaining.min(Duration::from_millis(25))) {
+            Ok(true) => match event::read() {
+                Ok(Event::Key(key)) if key.kind == KeyEventKind::Press => return true,
+                Ok(Event::Mouse(_)) if allow_mouse => return true,
+                Ok(_) => {}
+                Err(_) => return false,
+            },
+            Ok(false) => {}
+            Err(_) => return false,
+        }
     }
 }
