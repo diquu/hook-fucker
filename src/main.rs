@@ -224,6 +224,9 @@ fn run() -> Result<()> {
     if external_redirects > 0 || unattributed_redirects > 0 {
         println!("VERDICT: REVIEW REQUIRED — external or unattributed redirections were found.");
         println!("A redirection proves interception, not malware by itself.");
+        if incomplete > 0 {
+            println!("Coverage is also incomplete; some targets could not be fully inspected.");
+        }
     } else if incomplete > 0 {
         println!(
             "VERDICT: INCONCLUSIVE — no external redirections in the inspected targets, but coverage is incomplete."
@@ -236,7 +239,7 @@ fn run() -> Result<()> {
             "VERDICT: NO EXTERNAL HOOKS DETECTED — observed redirects stay inside the process, its install directory, or a known runtime."
         );
     } else {
-        println!("VERDICT: NO CONFIGURED HOOKS DETECTED.");
+        println!("VERDICT: CLEAN WITHIN CONFIGURED SCOPE — no configured redirects were detected.");
     }
 
     println!(
