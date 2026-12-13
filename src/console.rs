@@ -95,7 +95,7 @@ pub fn print_process_header(name: &str, pid: u32) {
     let _ = execute!(
         stdout,
         SetForegroundColor(Color::Yellow),
-        Print(format!("\\r\\n  PROCESS  {name}  (PID {pid})\\r\\n")),
+        Print(format!("\r\n  PROCESS  {name}  (PID {pid})\r\n")),
         ResetColor
     );
 }
@@ -105,7 +105,7 @@ pub fn print_section(title: &str) {
     let _ = execute!(
         stdout,
         SetForegroundColor(Color::Green),
-        Print(format!("\\r\\n  {title}\\r\\n")),
+        Print(format!("\r\n  {title}\r\n")),
         ResetColor
     );
 }
@@ -134,11 +134,10 @@ impl ProgressBar {
 
     pub fn update(&self, completed: usize, label: &str, pid: u32) {
         let completed = completed.min(self.total);
-        let percent = if self.total == 0 {
-            100
-        } else {
-            completed.saturating_mul(100) / self.total
-        };
+        let percent = completed
+            .saturating_mul(100)
+            .checked_div(self.total)
+            .unwrap_or(100);
         let filled = percent * self.width / 100;
         let bar = format!("{}{}", "#".repeat(filled), "-".repeat(self.width - filled));
         let spinner = ['|', '/', '-', '\\'][completed % 4];
@@ -148,8 +147,10 @@ impl ProgressBar {
         let _ = execute!(
             stdout,
             SetForegroundColor(Color::Cyan),
+            Print("\r"),
+            Clear(ClearType::CurrentLine),
             Print(format!(
-                "\r  {spinner} [{bar}] {percent:3}%  {completed:>4}/{:>4}  {:<24}  PID {pid}",
+                "  {spinner} [{bar}] {percent:3}%  {completed:>4}/{:>4}  {:<24}  PID {pid}",
                 self.total, name
             )),
             ResetColor
