@@ -26,6 +26,7 @@ pub struct IatScanReport {
     pub modules_seen: usize,
     pub modules_parsed: usize,
     pub modules_unparsed: usize,
+    pub modules_import_incomplete: usize,
     pub ntdll_available: bool,
     pub apis_resolved: usize,
     pub findings: Vec<IatFinding>,
@@ -262,94 +263,99 @@ fn inspect_module(
     handle: HANDLE,
     image: Pe64,
     expected: &[(&'static str, usize)],
-) -> Vec<IatFinding> {
+) -> Result<Vec<IatFinding>, &'static str> {
     let mut findings = Vec::new();
+    if image.import_rva == 0 && image.import_size == 0 {
+        return Ok(findings);
+    }
     if image.import_rva == 0 || image.import_size < 20 {
-        return findings;
+        return Err("Invalid import directory range.");
     }
 
-    let Some(import_end) = image.import_rva.checked_add(image.import_size) else {
-        return findings;
-    };
+    let import_end = image
+        .import_rva
+        .checked_add(image.import_size)
+        .ok_or("Import directory range overflowed.")?;
     if usize::try_from(import_end).unwrap_or(usize::MAX) > image.image_size {
-        return findings;
+        return Err("Import directory exceeds the PE image.");
     }
 
     let descriptor_count = (image.import_size as usize / 20).min(MAX_IMPORTS);
+    let mut descriptor_terminated = false;
+
     for index in 0..descriptor_count {
-        let Some(descriptor_address) = table_entry_address(image, image.import_rva, index, 20)
-        else {
-            break;
-        };
-        let Some(descriptor) = read_remote(handle, descriptor_address, 20) else {
-            break;
-        };
-        let Some(original_thunk) = u32_at(&descriptor, 0) else {
-            break;
-        };
-        let Some(name_rva) = u32_at(&descriptor, 12) else {
-            break;
-        };
-        let Some(first_thunk) = u32_at(&descriptor, 16) else {
-            break;
-        };
+        let descriptor_address = table_entry_address(image, image.import_rva, index, 20)
+            .ok_or("Import descriptor address is outside the PE image.")?;
+        let descriptor = read_remote(handle, descriptor_address, 20)
+            .ok_or("Import descriptor could not be read.")?;
+        let original_thunk = u32_at(&descriptor, 0).ok_or("Invalid import lookup table RVA.")?;
+        let name_rva = u32_at(&descriptor, 12).ok_or("Invalid import name RVA.")?;
+        let first_thunk = u32_at(&descriptor, 16).ok_or("Invalid IAT RVA.")?;
 
         if original_thunk == 0 && name_rva == 0 && first_thunk == 0 {
+            descriptor_terminated = true;
             break;
         }
         if name_rva == 0 || first_thunk == 0 {
-            continue;
+            return Err("Import descriptor contains a missing required RVA.");
         }
 
-        let Some(dll_name) = remote_string_at_rva(handle, image, name_rva) else {
-            continue;
-        };
-        if !dll_name.eq_ignore_ascii_case("ntdll.dll") || original_thunk == 0 {
+        let dll_name = remote_string_at_rva(handle, image, name_rva)
+            .ok_or("Importing module name could not be read.")?;
+        if !dll_name.eq_ignore_ascii_case("ntdll.dll") {
             continue;
         }
+        if original_thunk == 0 {
+            return Err("ntdll import descriptor has no original lookup table.");
+        }
 
+        let mut thunk_terminated = false;
         for thunk_index in 0..MAX_IMPORTS {
-            let Some(lookup_address) = table_entry_address(image, original_thunk, thunk_index, 8)
-            else {
-                break;
-            };
-            let Some(thunk) = remote_u64(handle, lookup_address) else {
-                break;
-            };
+            let lookup_address = table_entry_address(image, original_thunk, thunk_index, 8)
+                .ok_or("Import lookup entry exceeds the PE image.")?;
+            let thunk = remote_u64(handle, lookup_address)
+                .ok_or("Import lookup entry could not be read.")?;
             if thunk == 0 {
+                thunk_terminated = true;
                 break;
             }
-            if thunk & (1u64 << 63) != 0 || thunk > u32::MAX as u64 {
+            if thunk & (1u64 << 63) != 0 {
                 continue;
             }
+            if thunk > u32::MAX as u64 {
+                return Err("Import name RVA exceeds the PE32+ address range.");
+            }
 
-            let Some(name_rva) = u32::try_from(thunk)
+            let name_rva = u32::try_from(thunk)
                 .ok()
                 .and_then(|value| value.checked_add(2))
-            else {
-                continue;
-            };
-            let Some(function_name) = remote_string_at_rva(handle, image, name_rva) else {
-                continue;
-            };
+                .ok_or("Import name RVA overflowed.")?;
+            let function_name = remote_string_at_rva(handle, image, name_rva)
+                .ok_or("Imported function name could not be read.")?;
             let Some((api, expected_address)) =
                 expected.iter().find(|(api, _)| *api == function_name)
             else {
                 continue;
             };
 
-            let Some(slot) = table_entry_address(image, first_thunk, thunk_index, 8) else {
-                break;
-            };
-            if let Some(actual) = remote_u64(handle, slot) {
-                if actual != *expected_address as u64 {
-                    findings.push(IatFinding { slot, api });
-                }
+            let slot = table_entry_address(image, first_thunk, thunk_index, 8)
+                .ok_or("IAT slot exceeds the PE image.")?;
+            let actual = remote_u64(handle, slot).ok_or("IAT slot could not be read.")?;
+            if actual != *expected_address as u64 {
+                findings.push(IatFinding { slot, api });
             }
+        }
+
+        if !thunk_terminated {
+            return Err("ntdll import lookup table did not terminate within its safety limit.");
         }
     }
 
-    findings
+    if !descriptor_terminated {
+        return Err("Import descriptor table did not terminate within its declared range.");
+    }
+
+    Ok(findings)
 }
 
 struct ModuleSnapshot(HANDLE);
@@ -446,11 +452,16 @@ pub fn scan_process(handle: HANDLE, pid: u32) -> IatScanReport {
     }
 
     for (_, image) in parsed_modules {
-        report.findings.extend(inspect_module(handle, image, &expected));
+        match inspect_module(handle, image, &expected) {
+            Ok(findings) => report.findings.extend(findings),
+            Err(_) => report.modules_import_incomplete += 1,
+        }
     }
 
     if report.modules_unparsed > 0 {
         report.issue = Some("One or more loaded modules could not be parsed.");
+    } else if report.modules_import_incomplete > 0 {
+        report.issue = Some("One or more module import tables could not be fully inspected.");
     } else if report.apis_resolved != apis.len() {
         report.issue = Some("One or more configured ntdll exports could not be resolved.");
     }
