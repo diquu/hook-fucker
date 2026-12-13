@@ -39,7 +39,7 @@ A finding is attributed to the process, exporting DLL, API name, and destination
 - **CLEAN** — the mapped user-mode process/API scope was inspected and no configured hook indicator was found.
 - **UNKNOWN** — the mapped service or process was unavailable, access or API coverage was incomplete, or kernel-mode visibility is required but unavailable.
 
-BAM and USN Journal cannot be declared clean from this user-mode scan alone. Their relevant surfaces can include kernel drivers, filesystem minifilters, and kernel callbacks, which this version does not inspect. The same limitation applies to kernel SSDT/inline hooks and direct syscalls. WOW64 processes are not decoded by this x64 build. Protected or inaccessible processes remain unknown rather than clean.
+The scanner inventories kernel-driver services and Filter Manager filters, including filter type, altitude, and instance count where available. This is inventory, not code-integrity verification: BAM and USN Journal remain UNKNOWN unless their relevant kernel callback/dispatch surfaces can actually be inspected. This version does not inspect kernel driver code, registered callback pointers, or filesystem minifilter callback routines. The same limitation applies to kernel SSDT/inline hooks and direct syscalls. WOW64 processes are not decoded by this x64 build. Protected or inaccessible processes remain unknown rather than clean.
 
 ## Important interpretation
 

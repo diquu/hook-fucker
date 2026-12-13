@@ -4,7 +4,7 @@ mod console;
 #[cfg(windows)]
 use anyhow::Result;
 #[cfg(windows)]
-use hook_fucker::{artifacts, memory, process, services};
+use hook_fucker::{artifacts, kernel, memory, process, services};
 #[cfg(windows)]
 use std::collections::{BTreeMap, HashMap};
 #[cfg(windows)]
@@ -35,6 +35,13 @@ fn run() -> Result<()> {
         Ok(items) => (items, None),
         Err(error) => (Vec::new(), Some(format!("{error:#}"))),
     };
+
+    let driver_result = services::enumerate_drivers();
+    let (driver_list, driver_error) = match driver_result {
+        Ok(items) => (items, None),
+        Err(error) => (Vec::new(), Some(format!("{error:#}"))),
+    };
+    let filter_inventory = kernel::enumerate_filters();
 
     let total = processes.len();
     console::print_scan_header(total, service_list.len(), &format!("v{display_version}"));
@@ -122,12 +129,69 @@ fn run() -> Result<()> {
         }
     }
 
+    console::print_section("KERNEL DRIVER / FILTER INVENTORY");
+    match &driver_error {
+        Some(error) => println!("Driver service inventory unavailable: {error}"),
+        None => {
+            let running = driver_list.iter().filter(|driver| driver.state == "RUNNING").count();
+            println!(
+                "{} driver services registered; {} report RUNNING",
+                driver_list.len(),
+                running
+            );
+            for driver in driver_list.iter().filter(|driver| driver.state == "RUNNING") {
+                println!(
+                    "  {:<18} {:<28} {}",
+                    driver.driver_kind,
+                    driver.name,
+                    driver.display_name
+                );
+            }
+        }
+    }
+
+    if filter_inventory.complete {
+        println!(
+            "{} Filter Manager filters enumerated",
+            filter_inventory.filters.len()
+        );
+    } else {
+        println!(
+            "Filter Manager inventory incomplete: {}",
+            filter_inventory
+                .issue
+                .as_deref()
+                .unwrap_or("unspecified enumeration error")
+        );
+    }
+    for filter in &filter_inventory.filters {
+        let instances = filter
+            .instances
+            .map(|count| format!("{count} instance(s)"))
+            .unwrap_or_else(|| "instance count unavailable".to_string());
+        let altitude = filter
+            .altitude
+            .as_deref()
+            .map(|value| format!("altitude {value}"))
+            .unwrap_or_else(|| "altitude unavailable".to_string());
+        println!(
+            "  {:<14} {:<28} {:<20} {}",
+            filter.kind, filter.name, instances, altitude
+        );
+    }
+    println!(
+        "Inventory only: a registered/loaded driver or minifilter is not itself evidence of a hook."
+    );
+    println!();
+
     let incomplete = inaccessible
         + unsupported_architecture
         + architecture_check_failed
         + failed
         + iat_incomplete
-        + api_entrypoints_unreadable;
+        + api_entrypoints_unreadable
+        + usize::from(driver_error.is_some())
+        + usize::from(!filter_inventory.complete);
 
     console::print_section("SCAN COVERAGE");
     println!(
@@ -191,7 +255,12 @@ fn run() -> Result<()> {
     }
 
     println!(
-        "Coverage: {} NTDLL APIs plus direct KernelBase/Advapi32 wrappers; named IAT imports are compared across configured NTDLL, KernelBase, and Advapi32 exports. API-set aliases are not fully resolved. Kernel drivers, callbacks, minifilters, and direct syscalls are not inspected.",
+        "Kernel visibility: {} driver service(s), {} Filter Manager filter(s); kernel callback/dispatch code integrity is not inspected.",
+        driver_list.len(),
+        filter_inventory.filters.len()
+    );
+    println!(
+        "Coverage: {} NTDLL APIs plus direct KernelBase/Advapi32 wrappers; named IAT imports are compared across configured NTDLL, KernelBase, and Advapi32 exports. API-set aliases are not fully resolved. Kernel callbacks/dispatch integrity and direct syscalls remain outside this user-mode scan.",
         hook_fucker::iat::CONFIGURED_API_COUNT
     );
     println!(
