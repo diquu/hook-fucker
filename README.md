@@ -48,7 +48,7 @@ cargo test --all-targets -- --test-threads=1
 cargo clippy --all-targets --all-features
 ```
 
-GitHub Actions runs the release build, unit tests, read-only dynamic self-inspection tests, and Clippy on Windows.
+GitHub Actions runs formatting, static analysis, a release build, unit tests, a 50-case read-only Windows dynamic integration suite, artifact upload, and Clippy. Pushing a version tag such as `v0.4.1` triggers a validated Windows release build and publishes `hook-fucker.exe` plus its SHA-256 checksum and formatted release changelog.
 
 ## Interpretation and limitations
 
