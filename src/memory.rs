@@ -115,7 +115,7 @@ pub fn classify_redirect(
 
 fn same_directory(left: &str, right: &str) -> bool {
     fn parent(path: &str) -> Option<&str> {
-        let end = path.rfind(|character| character == '\\' || character == '/')?;
+        let end = path.rfind(['\\', '/'])?;
         Some(&path[..=end])
     }
 
