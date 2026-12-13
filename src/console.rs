@@ -304,51 +304,7 @@ fn wait_for_console_key() -> bool {
         b'N' as u16,
         b'I' as u16,
         b'N' as u16,
-        b'
-
-    unsafe {
-        let input = CreateFileW(
-            CONIN.as_ptr(),
-            0x8000_0000 | 0x4000_0000,
-            FILE_SHARE_READ | FILE_SHARE_WRITE,
-            null(),
-            OPEN_EXISTING,
-            FILE_ATTRIBUTE_NORMAL,
-            null_mut(),
-        );
-
-        if input.is_null() || input == INVALID_HANDLE_VALUE {
-            return false;
-        }
-
-        let mut original_mode = 0u32;
-        if GetConsoleMode(input, &mut original_mode) == 0 {
-            let _ = CloseHandle(input);
-            return false;
-        }
-
-        let raw_mode = original_mode & !(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT);
-        if SetConsoleMode(input, raw_mode) == 0 {
-            let _ = CloseHandle(input);
-            return false;
-        }
-
-        let mut character = [0u16; 1];
-        let mut chars_read = 0u32;
-        let read_ok = ReadConsoleW(
-            input,
-            character.as_mut_ptr().cast::<c_void>(),
-            1,
-            &mut chars_read,
-            null(),
-        ) != 0;
-
-        let _ = SetConsoleMode(input, original_mode);
-        let _ = CloseHandle(input);
-        read_ok && chars_read > 0
-    }
-}
- as u16,
+        36,
         0,
     ];
 
