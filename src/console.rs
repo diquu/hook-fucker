@@ -9,6 +9,10 @@ use crossterm::{
     style::ResetColor,
     terminal::{self, Clear, ClearType},
 };
+use windows_sys::Win32::System::Console::{
+    GetConsoleMode, GetStdHandle, SetConsoleMode, ENABLE_VIRTUAL_TERMINAL_PROCESSING,
+    STD_OUTPUT_HANDLE,
+};
 
 const AUTHOR_LINE: &str = "made by diquu -- made with <3";
 const FPS: Duration = Duration::from_millis(33);
@@ -420,8 +424,9 @@ fn smoothstep(start: f32, end: f32, value: f32) -> f32 {
     x * x * (3.0 - 2.0 * x)
 }
 
-pub fn print_scan_header(total: usize, services: usize) {
+pub fn print_scan_header(total: usize, services: usize, version: &str) {
     println!();
+    println!("  HOOK FUCKER {version}");
     println!("  {total} processes  /  {services} services");
     println!();
 }
