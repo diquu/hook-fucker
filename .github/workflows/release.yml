@@ -58,6 +58,7 @@ jobs:
             release/SHA256.txt
           tag_name: ${{ inputs.release_tag || github.ref_name }}
           generate_release_notes: false
+          overwrite_files: true
           body: |
             ## Changelog
 
