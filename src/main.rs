@@ -269,33 +269,28 @@ fn print_inventory(
         processes.len(),
         image_counts.len()
     );
-    for (name, count) in images.iter().take(18) {
-        println!("  {name:<34} x{count}");
-    }
-    if images.len() > 18 {
-        println!("  ... {} other executable names", images.len() - 18);
+    for (name, count) in images {
+        println!("  x{count:<4} {name}");
     }
 
     console::print_section("WINDOWS SERVICES");
     match service_error {
         Some(error) => println!("Service inventory unavailable: {error}"),
         None => {
-            println!("{} services associated with a running PID", services.len());
-            for service in services.iter().take(20) {
+            println!("{} services associated with a process ID", services.len());
+            for service in services {
                 let process_name = process_by_pid
                     .get(&service.pid)
                     .copied()
                     .unwrap_or("process not in snapshot");
                 println!(
-                    "  {:<30} {:<22} PID {}  {}",
-                    shorten(&service.display_name, 30),
-                    shorten(&service.name, 22),
+                    "  {:<8} PID {:<6} {:<28} {:<30} {}",
+                    service.state,
                     service.pid,
-                    process_name
+                    shorten(process_name, 28),
+                    shorten(&service.name, 30),
+                    service.display_name
                 );
-            }
-            if services.len() > 20 {
-                println!("  ... {} more services", services.len() - 20);
             }
         }
     }
