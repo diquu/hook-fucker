@@ -170,7 +170,6 @@ fn run() -> Result<()> {
                             .insert(api.split_whitespace().next().unwrap_or("").to_string());
                     }
                 }
-
             }
             Err(_) => failed += 1,
         }
