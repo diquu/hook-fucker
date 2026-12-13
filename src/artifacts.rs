@@ -297,7 +297,17 @@ fn assess_one(
 
     let detail = match status {
         ArtifactStatus::Hooked => {
-            format!("Interception evidence found in the mapped API scope ({} indicator(s)).", evidence.len())
+            if profile.kernel_visibility_required {
+                format!(
+                    "User-mode interception evidence found ({} indicator(s)); kernel driver, callback, and filesystem-filter coverage remains unavailable.",
+                    evidence.len()
+                )
+            } else {
+                format!(
+                    "Interception evidence found in the mapped API scope ({} indicator(s)).",
+                    evidence.len()
+                )
+            }
         }
         ArtifactStatus::Clean => {
             format!("No configured user-mode hook indicators in {} inspected process(es).", target_processes.len())
@@ -369,6 +379,62 @@ mod tests {
         for profile in PROFILES.iter().filter(|profile| profile.kernel_visibility_required) {
             assert!(profile.kernel_visibility_required);
         }
+    }
+
+    #[test]
+    fn kernel_scopes_remain_unknown_even_when_user_mode_apis_are_covered() {
+        let process = ProcessInfo {
+            pid: 40,
+            name: "test.exe".to_string(),
+        };
+        let mut report = ScanReport {
+            iat_complete: true,
+            ..Default::default()
+        };
+        for api in PROFILES.iter().flat_map(|profile| profile.apis.iter()) {
+            report.api_entrypoints_checked_names.insert((*api).to_string());
+        }
+        let scans = HashMap::from([(process.pid, report)]);
+        let results = assess(&[process], &[], &scans, true);
+
+        for name in ["BAM", "USN JOURNAL"] {
+            let result = results.iter().find(|result| result.name == name).unwrap();
+            assert_eq!(result.status, ArtifactStatus::Unknown);
+        }
+    }
+
+    #[test]
+    fn userassist_is_hooked_when_a_registry_api_is_redirected_in_explorer() {
+        let process = ProcessInfo {
+            pid: 100,
+            name: "explorer.exe".to_string(),
+        };
+        let mut report = ScanReport {
+            iat_complete: true,
+            ..Default::default()
+        };
+        for api in USERASSIST_APIS {
+            report.api_entrypoints_checked_names.insert((*api).to_string());
+        }
+        report.findings.push(Finding {
+            severity: "REDIRECT",
+            api: "NtOpenKey",
+            description: "ntdll!NtOpenKey: test redirect".to_string(),
+            address: 0x1000,
+            target: Some(0x2000),
+            target_slot: None,
+            target_module: Some("sample-hook.dll".to_string()),
+            target_module_path: Some("C:\\\\sample-hook.dll".to_string()),
+        });
+        let scans = HashMap::from([(process.pid, report)]);
+        let results = assess(&[process], &[], &scans, true);
+        let userassist = results
+            .iter()
+            .find(|result| result.name == "USERASSIST")
+            .unwrap();
+
+        assert_eq!(userassist.status, ArtifactStatus::Hooked);
+        assert_eq!(userassist.evidence.len(), 1);
     }
 
     #[test]
