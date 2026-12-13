@@ -326,7 +326,10 @@ fn assess_one(
     };
 
     let target_summary = match profile.target {
-        Target::AllProcesses => format!("all running processes ({} instances)", target_processes.len()),
+        Target::AllProcesses => format!(
+            "all running processes ({} instances)",
+            target_processes.len()
+        ),
         Target::Process(names) => {
             let labels = names.join(", ");
             format!("{labels} ({} instance(s))", target_processes.len())
@@ -334,14 +337,21 @@ fn assess_one(
         Target::Service(names) => {
             let mapped: Vec<String> = services
                 .iter()
-                .filter(|service| names.iter().any(|name| service.name.eq_ignore_ascii_case(name)))
+                .filter(|service| {
+                    names
+                        .iter()
+                        .any(|name| service.name.eq_ignore_ascii_case(name))
+                })
                 .map(|service| {
                     let host = processes
                         .iter()
                         .find(|process| process.pid == service.pid)
                         .map(|process| process.name.as_str())
                         .unwrap_or("host not in process snapshot");
-                    format!("{} [{}] -> {} PID {}", service.name, service.state, host, service.pid)
+                    format!(
+                        "{} [{}] -> {} PID {}",
+                        service.name, service.state, host, service.pid
+                    )
                 })
                 .collect();
 
@@ -379,11 +389,7 @@ fn assess_one(
             };
             evidence.push(format!(
                 "{} in {} (PID {}): {} -> {}",
-                finding.api,
-                process.name,
-                process.pid,
-                finding.library,
-                destination
+                finding.api, process.name, process.pid, finding.library, destination
             ));
         }
 
