@@ -344,7 +344,10 @@ fn assess_one(
                     .iter()
                     .any(|name| process.name.eq_ignore_ascii_case(name))
             }) {
-                if !target_processes.iter().any(|existing| existing.pid == process.pid) {
+                if !target_processes
+                    .iter()
+                    .any(|existing| existing.pid == process.pid)
+                {
                     target_processes.push(process);
                 }
             }
