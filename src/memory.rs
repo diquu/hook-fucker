@@ -24,6 +24,7 @@ pub struct Finding {
     pub address: usize,
     pub target: Option<u64>,
     pub target_slot: Option<u64>,
+    pub target_module: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -73,6 +74,15 @@ unsafe fn read_remote_pointer(handle: HANDLE, address: usize) -> Option<u64> {
     );
 
     (ok != 0 && bytes_read == std::mem::size_of::<u64>()).then_some(value)
+}
+
+fn module_for_address(address: u64, modules: &[iat::LoadedModule]) -> Option<String> {
+    let address = usize::try_from(address).ok()?;
+    modules.iter().find_map(|module| {
+        let end = module.base.checked_add(module.size)?;
+        (module.size > 0 && address >= module.base && address < end)
+            .then(|| module.name.clone())
+    })
 }
 
 struct ProcessHandle(HANDLE);
@@ -160,6 +170,7 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
                             address: base.saturating_add(hit.offset),
                             target,
                             target_slot,
+                            target_module: None,
                         });
                     }
                 }
@@ -179,16 +190,23 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
         report.iat_apis_resolved = iat_report.apis_resolved;
         report.iat_issue = iat_report.issue;
         report.iat_hooks_found = iat_report.findings.len();
+        let module_inventory = iat_report.modules;
+        for finding in &mut report.findings {
+            finding.target_module = finding
+                .target
+                .and_then(|target| module_for_address(target, &module_inventory));
+        }
         for hit in iat_report.findings {
             report.findings.push(Finding {
                 severity: "REVIEW",
                 description: format!(
-                    "ntdll!{} IAT entry redirected from the loaded ntdll export",
-                    hit.api
+                    "{}: ntdll!{} IAT entry redirected from the loaded ntdll export",
+                    hit.source_module, hit.api
                 ),
                 address: hit.slot,
-                target: None,
+                target: Some(hit.target),
                 target_slot: None,
+                target_module: module_for_address(hit.target, &module_inventory),
             });
         }
 
@@ -199,6 +217,21 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn module_attribution_respects_checked_range_bounds() {
+        let modules = vec![iat::LoadedModule {
+            name: "sample.dll".to_string(),
+            path: "C:\\\\sample.dll".to_string(),
+            base: 0x1000,
+            size: 0x200,
+        }];
+
+        assert_eq!(module_for_address(0x1000, &modules), Some("sample.dll".to_string()));
+        assert_eq!(module_for_address(0x11FF, &modules), Some("sample.dll".to_string()));
+        assert_eq!(module_for_address(0x1200, &modules), None);
+        assert_eq!(module_for_address(0x0FFF, &modules), None);
+    }
 
     #[test]
     fn executable_protection_filter_rejects_guarded_and_no_access_pages() {
