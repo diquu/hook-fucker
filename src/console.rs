@@ -551,22 +551,30 @@ pub fn print_scan_header(total: usize, services: usize, version: &str) {
 
 pub fn print_section(title: &str) {
     let mut stdout = io::stdout();
-    let _ = execute!(
-        stdout,
-        crossterm::style::SetForegroundColor(crossterm::style::Color::Green),
-        crossterm::style::Print(format!("\r\n  {title}\r\n")),
-        ResetColor
-    );
+    if ANSI_OUTPUT_ENABLED.load(Ordering::Relaxed) {
+        let _ = execute!(
+            stdout,
+            SetForegroundColor(Color::Green),
+            Print(format!("\r\n  {title}\r\n")),
+            ResetColor
+        );
+    } else {
+        println!("\r\n  {title}");
+    }
 }
 
 pub fn print_error(message: &str) {
     let mut stdout = io::stdout();
-    let _ = execute!(
-        stdout,
-        crossterm::style::SetForegroundColor(crossterm::style::Color::Red),
-        crossterm::style::Print(format!("\r\n  {message}\r\n")),
-        ResetColor
-    );
+    if ANSI_OUTPUT_ENABLED.load(Ordering::Relaxed) {
+        let _ = execute!(
+            stdout,
+            SetForegroundColor(Color::Red),
+            Print(format!("\r\n  {message}\r\n")),
+            ResetColor
+        );
+    } else {
+        eprintln!("\r\n  {message}");
+    }
 }
 
 pub struct ProgressBar {
