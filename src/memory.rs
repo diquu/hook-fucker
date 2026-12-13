@@ -28,6 +28,7 @@ pub struct ScanReport {
     pub inaccessible: bool,
     pub regions_scanned: usize,
     pub regions_truncated: usize,
+    pub regions_partial: usize,
     pub regions_unreadable: usize,
     pub bytes_read: usize,
     pub iat_hooks_found: usize,
@@ -121,6 +122,12 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
                 );
 
                 report.bytes_read = report.bytes_read.saturating_add(bytes_read);
+                if bytes_read > 0 && bytes_read < read_len {
+                    report.regions_partial += 1;
+                }
+                if bytes_read == 0 || (ok == 0 && bytes_read < 6) {
+                    report.regions_unreadable += 1;
+                }
 
                 if bytes_read >= 6 {
                     for hit in hooks::inspect_at(&buffer[..bytes_read], base as u64) {
@@ -144,8 +151,6 @@ pub fn scan_process(process: &ProcessInfo) -> Result<ScanReport> {
                             target_slot,
                         });
                     }
-                } else if ok == 0 || bytes_read == 0 {
-                    report.regions_unreadable += 1;
                 }
             }
 
