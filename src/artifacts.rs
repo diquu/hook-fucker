@@ -451,7 +451,7 @@ fn assess_one(
                     .any(|name| service.name.eq_ignore_ascii_case(name))
         }) {
             shared_service_names
-                .extend(other_services_on_host(service.pid, services, selected_names).into_iter());
+                .extend(other_services_on_host(service.pid, services, selected_names));
         }
     }
     let service_host_ambiguous = !shared_service_names.is_empty();
@@ -850,7 +850,7 @@ mod tests {
             target_module_path: Some("C:\\Program Files\\Sample\\sample-hook.dll".to_string()),
         });
         let scans = HashMap::from([(process.pid, report)]);
-        let results = assess(&[process.clone()], &services, &scans, true);
+        let results = assess(std::slice::from_ref(&process), &services, &scans, true);
         let sysmain = results
             .iter()
             .find(|result| result.name == "SYSMAIN")
