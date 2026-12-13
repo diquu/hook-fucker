@@ -311,7 +311,7 @@ pub fn driver_for_filter<'a>(
     drivers.iter().find(|driver| {
         let filename = driver
             .path
-            .rsplit(['\\\\', '/'])
+            .rsplit(['\\', '/'])
             .next()
             .unwrap_or(&driver.path);
         filename
