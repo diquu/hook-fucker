@@ -450,8 +450,11 @@ fn assess_one(
                     .iter()
                     .any(|name| service.name.eq_ignore_ascii_case(name))
         }) {
-            shared_service_names
-                .extend(other_services_on_host(service.pid, services, selected_names));
+            shared_service_names.extend(other_services_on_host(
+                service.pid,
+                services,
+                selected_names,
+            ));
         }
     }
     let service_host_ambiguous = !shared_service_names.is_empty();
